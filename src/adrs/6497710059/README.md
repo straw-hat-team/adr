@@ -3,7 +3,7 @@ id: '6497710059'
 title: OCI artifact paths and tags
 state: Approved
 created: 2026-10-15
-tags: [oci, registry, docker, helm, wasm, sigstore, naming]
+tags: [oci, registry, docker, helm, wasm, crossplane, sigstore, naming]
 category: Platform
 ---
 
@@ -12,13 +12,13 @@ category: Platform
 ## Context
 
 [ADR#2078011537](../2078011537/README.md) fixes where container images and
-Helm charts live in a repository. This ADR fixes where they, and the Wasm
-components and signatures we also publish, live in a registry and how they are
-tagged.
+Helm charts live in a repository. This ADR fixes where images, charts, Crossplane
+packages, Wasm components and their signatures live in a registry and how they
+are tagged.
 
-We publish to Amazon ECR, GitHub Container Registry and Google Artifact
-Registry, and each one takes a different part of the path before we get to
-name anything:
+We publish to Amazon ECR, GitHub Container Registry, Google Artifact Registry
+and Upbound. Each one takes a different part of the path before we get to name
+anything:
 
 - ECR takes only the host, `<account>.dkr.ecr.<region>.amazonaws.com`, and
   needs a repository to exist before a push unless a create-on-push template
@@ -28,6 +28,8 @@ name anything:
 - Artifact Registry takes the project and a repository resource,
   `<location>-docker.pkg.dev/<project>/<repository>`, and that repository must
   be created first.
+- Upbound addresses Crossplane packages as `xpkg.upbound.io/<organization>/<repository>`.
+  Its package identity maps to the general-registry layout below.
 
 Two artifacts with the same name, such as the `api` image and the `api` chart,
 land in the same OCI repository unless something else in the path separates
@@ -44,17 +46,18 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
 
 ### Paths
 
-- You **MUST** publish every image and chart to
+- You **MUST** publish every image, chart and Crossplane package to
   `<registry>/<kind>/<namespace>/<name>`, where `<registry>` is the prefix the
   registry imposes (the ECR host, `ghcr.io/<owner>`, or
-  `<location>-docker.pkg.dev/<project>`). Wasm components and mirrors take
-  their own path, below.
+  `<location>-docker.pkg.dev/<project>`). Wasm components, mirrors and the
+  native Upbound mapping take their own paths, below.
 - You **MUST** use one of these kinds as the first segment after the prefix:
 
   | Kind              | Artifact                                       |
   | ----------------- | ---------------------------------------------- |
   | `images`          | Container images                               |
   | `charts`          | Helm charts                                    |
+  | `crossplane`      | Provider, Function and Configuration packages  |
   | `wasm-components` | Wasm components                                |
   | `mirrors`         | Third-party images and charts we copy or cache |
 
@@ -85,17 +88,43 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
   tag when the upstream moves it
   ([ECR](./references/aws.md#creating-repositories)). Deployments still pin
   it by digest.
-- You **MUST** set `<namespace>` to the logical group that builds and ships
-  the image or chart together, usually named after the source repository
-  that holds them, such as `atlas`. Every image and chart of that group
-  shares it, and a registry rule, such as an ECR lifecycle policy or an IAM
-  resource pattern, can target the group by prefix. You **MUST NOT** change
-  it once published, so a renamed or split repository keeps publishing under
-  the namespace it started with. It is not a Kubernetes namespace.
+- For our images, charts and Crossplane packages, you **MUST** set `<namespace>`
+  to the source repository's registry-safe name at first publication, such as
+  `atlas`. Lowercase it, replace each run of characters outside `[a-z0-9-]`
+  with `-`, and trim leading and trailing hyphens. If that would produce an
+  empty name or collide with another repository's namespace, record a distinct
+  registry-safe mapping before publishing. All such artifacts from that repository
+  share the namespace, so registry lifecycle and IAM rules can target it by
+  prefix. You **MUST NOT** change a namespace once published: existing
+  namespaces are preserved, and a renamed or split repository keeps the
+  namespace it started with. It is not the GitHub organization or a Kubernetes
+  namespace.
 - You **MUST** name an image or chart after the deployable it produces, the
   same `<name>` as its directory under `devops/docker/images/` or
   `devops/helm/charts/`. Push a chart to `oci://<registry>/charts/<namespace>`
   and let Helm append the name.
+- You **MUST** publish a Crossplane package at
+  `<registry>/crossplane/<namespace>/<name>`. The namespace is the source
+  repository's registry-safe name, and `<name>` **MUST** be the package's full
+  declared `metadata.name`, such as `provider-widgets`. Keep that full name
+  even when it repeats the repository namespace; do not shorten it to its
+  kind, such as `provider`, `function` or `configuration`. A repository
+  **MAY** publish several packages, including multiple Providers. Each package
+  **MUST** have a distinct, stable `metadata.name`, which becomes its final
+  path segment within the shared repository namespace.
+- On Upbound, you **MUST** map that package to
+  `xpkg.upbound.io/<organization>/<package-identity>`, where
+  `<package-identity>` is its declared `metadata.name`. For example, a
+  `provider-widgets` repository can publish the same package at
+  `ghcr.io/acme/crossplane/provider-widgets/provider-widgets:1.2.3` and
+  `xpkg.upbound.io/acme/provider-widgets:1.2.3`. This is another distribution
+  location for our package, not a third-party `mirrors/` path. The package
+  identity and its mapping **MUST** remain stable once published
+  ([Crossplane and Upbound](./references/crossplane.md#package-identities)).
+- A runtime embedded in a Crossplane package is part of that package. It does
+  not need a separate `images/` publication. A separately published runtime
+  image **MUST** follow the image path, version and digest rules in this ADR;
+  packaging it does not exempt that image from them.
 - You **MUST** publish a Wasm component at
   `<registry>/wasm-components/<namespace>/<package>`, from its WIT package
   `<namespace>:<package>`. That namespace is the WIT one, global across the
@@ -137,20 +166,21 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
 - You **MUST NOT** count releases within a day with a prerelease such as
   `2026.1015.0-1`, because SemVer sorts a prerelease below its release.
 - You **MUST** tag every published artifact with the full commit SHA it was
-  built from, marked by where the build came from, except a released chart or
-  component. A digest identifies the bytes but cannot be looked up in git;
+  built from, marked by where the build came from, except a released chart,
+  Wasm component or Crossplane package. A digest identifies the bytes but cannot be looked up in git;
   the commit can.
 
-  | Build          | Image tag            | Chart or component tag |
-  | -------------- | -------------------- | ---------------------- |
-  | Release        | version + `<commit>` | version                |
-  | Default branch | `<commit>`           | `0.0.0-sha-<commit>`   |
-  | Pull request   | `pr-<commit>`        | `0.0.0-pr-<commit>`    |
+  | Build          | Image tag            | Chart, component or Crossplane package tag |
+  | -------------- | -------------------- | ------------------------------------------ |
+  | Release        | version + `<commit>` | version                                    |
+  | Default branch | `<commit>`           | `0.0.0-sha-<commit>`                       |
+  | Pull request   | `pr-<commit>`        | `0.0.0-pr-<commit>`                        |
 
-  Charts and components only accept SemVer, so their builds that are not a
-  release use a prerelease, which sorts below every release. Helm requires a
-  chart's tag to equal its version, so a released chart or component carries
-  only the version tag and its commit is read from
+  Charts and components only accept SemVer, and Crossplane package versions
+  follow the same column. Builds that are not a release use a prerelease,
+  which sorts below every release. Helm requires a chart's tag to equal its
+  version. A released chart, component or Crossplane package carries only the
+  version tag, and its commit is read from
   `org.opencontainers.image.revision`. The `pr-` mark
   keeps a pull request build from taking the tag of the same commit built
   later on the default branch.
@@ -158,6 +188,13 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
   The version in the Release row belongs to the artifact in that column. A
   chart's version is not the version of its image, see the next rule.
 
+- A Crossplane package release **MUST** use the unprefixed full SemVer
+  version, such as `1.2.3`. Its Git release tag **MAY** be `v1.2.3`; the
+  publisher strips the prefix for the OCI tag. You **MUST NOT** add moving
+  tags to Crossplane packages. Build the package from the exact release
+  commit, preserve the resulting artifacts, and reuse those bytes for retries
+  and every distribution registry. You **MUST NOT** rebuild a package to
+  repeat or mirror an existing release.
 - You **MUST** version a chart on its own, by changes to the chart (its
   templates, values or schema), and **MUST NOT** derive its version from the
   release of the image it deploys. The chart's `appVersion`, and the image tag
@@ -202,9 +239,11 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
   because their clients resolve version ranges from the SemVer tags
   themselves.
 
-- You **MUST** publish every image as a multi-platform image index, and
-  **MUST NOT** put an architecture or operating system in a tag or path. The
-  client picks its platform from the index.
+- You **MUST** publish every image and runtime-bearing Crossplane package
+  as a multi-platform image index, and **MUST NOT** put an architecture or
+  operating system in a tag or path. The client picks its platform from the
+  index. A Crossplane package without an architecture-specific runtime, such
+  as a Configuration, **MAY** use an architecture-independent package.
 - You **MUST** name an image variant, such as a debug or FIPS build, with a
   `-<variant>` suffix on any allowed tag, such as `1.4.0-debug` or
   `latest-debug`, and **MUST NOT** publish it under another name.
@@ -218,6 +257,28 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
 - You **MUST** reference an artifact from a deployment by tag and digest,
   `<name>:<tag>@sha256:<digest>`. The digest is what gets pulled; the tag
   tells a reader which release or commit it is.
+- Crossplane package deployments **MUST** pin `spec.package` with the
+  native `<package>@sha256:<digest>` form and **MUST** record the unprefixed
+  package version in the deployment resource's `app.kubernetes.io/version`
+  label. This is a package-client exception to the combined tag-and-digest
+  reference above. Crossplane 2.5 accepts that combined reference at the OCI
+  parser, but retains its tag in package-source normalization used by the
+  dependency lock. Keeping the version alongside the digest avoids changing
+  the package's source identity
+  ([package references](./references/crossplane.md#deployment-references)).
+  The version label does not affect native dependency resolution.
+- A Crossplane package with dependencies **MUST** declare each dependency's
+  canonical repository source and an exact `sha256:<digest>` version constraint.
+  Exact digest constraints are allowed; SemVer constraints cannot match an
+  exclusively digest-pinned inventory for that source. Such a dependency graph
+  **MUST NOT** be deployed until a separately versioned package declares
+  compatible exact digest constraints. Do not change an existing release's
+  bytes or use `skipDependencyResolution` to bypass this rule. All parents of a
+  shared dependency **MUST** agree on its source and digest. Before adoption,
+  you **MUST** verify the complete transitive dependency inventory, matching
+  native lock sources and digests, successful dependency resolution, and
+  installed, healthy packages on the selected Crossplane release
+  ([dependency closure](./references/crossplane.md#dependency-closure)).
 - You **MUST** set the `org.opencontainers.image.source` and
   `org.opencontainers.image.revision` annotations, so the artifact itself
   leads back to its repository and commit.
@@ -233,11 +294,19 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
   `cosign copy` is deprecated
   ([signatures](./references/versions.md#signatures)).
 
+- Copying a Crossplane package **MUST** preserve the complete package index,
+  its platform manifests and their attached signatures, attestations and
+  SBOMs. You **MUST** verify the destination's index and platform digests and
+  the copied evidence before treating the secondary publication as complete.
+  Additional destination-specific evidence **MAY** be attached, but **MUST
+  NOT** replace preservation of the original evidence.
+
   ```txt
   ghcr.io/<owner>
   ├── images/shop/api                     1.4.0, <commit>, pr-<commit>
   ├── charts/shop/api                     2.1.0, 0.0.0-sha-<commit>
   ├── wasm-components/acme/greeter        0.3.0
+  ├── crossplane/provider-widgets/provider-widgets 1.2.3
   └── mirrors/docker-hub/library/postgres 16
   ```
 
@@ -248,6 +317,7 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
 - [Artifact Registry research](./references/gcp.md)
 - [GitHub Container Registry research](./references/github.md)
 - [Versions and tooling research](./references/versions.md)
+- [Crossplane packages and Upbound mapping](./references/crossplane.md)
 - [ADR#2078011537](../2078011537/README.md): Operational assets
 - [OCI Distribution Specification](https://github.com/opencontainers/distribution-spec/blob/main/spec.md)
 - [OCI pre-defined annotation keys](https://github.com/opencontainers/image-spec/blob/main/annotations.md)
