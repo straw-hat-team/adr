@@ -52,11 +52,22 @@ a new language never needs a naming decision.
 - You **MUST NOT** use a bare language name (`rust/`, `go/`, `elixir/`) or a
   role name (`clients/`, `sdks/`, `packages/`, `apps/`) at the repository root
   for source a toolchain builds.
+- You **MAY** keep source in another language inside a package, and you
+  **MUST NOT** count it as a language workspace, when it exists only as a build
+  input of that single package: the package's build script compiles it and the
+  package's published archive ships it. It lives in a subdirectory of the
+  package, named for its role or language, such as `go/`, together with its
+  own manifest and vendored dependencies. This is the one place a bare
+  language name is allowed. The workspace rules apply as soon as that code is
+  built, tested or released as its own unit, such as with its own CI job, its
+  own release tag or a consumer other than the package's build script.
 - You **MAY** keep the toolchain at the repository root while the repository
   has source in one language only. This is the exception
   [ADR#9316364013](../9316364013/README.md) lets the owning ADR make: the
   `<extension>workspace/` names stay reserved, and you **MUST** move the
-  toolchain into its workspace when a second language arrives.
+  toolchain into its workspace when a second language workspace arrives.
+  Source kept inside a package as that package's build input does not count
+  as a second language.
 - You **MUST** make each workspace the root of exactly one toolchain: its
   workspace-level manifest and lockfile sit directly in it, such as
   `Cargo.toml` and `Cargo.lock`, `go.work` or a single `go.mod`, `mix.exs`
@@ -129,6 +140,26 @@ a new language never needs a naming decision.
   it by the directory its path names, so it either keeps its old directory
   or is released as a new module under the new path, with the old module's
   `go.mod` marked `// Deprecated:` in its last release.
+- A package archive contains only files inside the package directory.
+  `cargo package` builds the `.crate` from that directory, so Go source that a
+  crate's `build.rs` compiles cannot sit in a sibling `goworkspace/` without
+  leaving the published crate unable to build. A git dependency checks out
+  the whole repository and could reach a sibling directory, but a crate must
+  build the same way from its archive and from git, so the archive decides.
+  The crate `embedded_nats_server`
+  (<https://github.com/TrogonStack/embedded_nats_server.rs>) is a single
+  Cargo package at its repository root. Its `build.rs` compiles the Go source
+  in `go/`, including `go/vendor/`, into a C archive and links it over FFI.
+  The Go code is never built, tested or released on its own, so the
+  repository has no Go workspace and keeps `go/` inside the package.
+- The boundary is how the code is used, not how much of it there is. If a
+  second package or a standalone job starts to consume the Go code, or it
+  gets its own release, it moves into `goworkspace/` and is released as its
+  own Go module. Cargo cannot depend on a Go module, so a published crate that
+  still compiles it **MUST** keep a thin Go module inside the crate that
+  requires the released module and vendors it with `go mod vendor`, the same
+  way the crate already ships third-party Go code, so the archive stays
+  self-contained. `embedded_nats_server` has not crossed this boundary.
 
 ## Links
 
@@ -138,3 +169,9 @@ a new language never needs a naming decision.
 - [ADR#0752163629](../0752163629/README.md): Project namespaces
 - [ADR#1631648331](../1631648331/README.md): Rust is the language for new
   services and programs
+
+## Changelog
+
+- 2026-12-05: Amended in place. Status remains Draft. Source in another
+  language that is only a build input of a single package stays inside that
+  package and is not a language workspace.
