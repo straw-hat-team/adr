@@ -70,10 +70,10 @@ rename the package, library target or source directory. Generated macro paths
 
 ### Scope of the spelling rule
 
-Product names, project-container directories, images and executables keep their
-own naming policies, and so do repository names except as stated in the next
-subsection. Third-party package names **MUST** remain those provided upstream.
-Cargo features are also separate:
+Repository names follow [ADR#5588951337](../5588951337/README.md). Product
+names, project-container directories, images and executables keep their own
+naming policies. Third-party package names **MUST** remain those provided
+upstream. Cargo features are also separate:
 [ADR#7592933658](../7592933658/README.md) keeps `macros` and `test-support`.
 
 A binary name **MAY** remain kebab-case even when its containing Cargo package
@@ -96,28 +96,6 @@ For a named project such as `projects/order-book/`, the Cargo package prefix use
 checks use that canonical representation, as specified in
 [ADR#0752163629](../0752163629/README.md).
 
-### Repositories holding a single Rust package
-
-A repository that holds a single Rust package **MUST** be named after that
-package: the package name verbatim (lower_snake_case) followed by the `.rs`
-suffix. For example, the package `embedded_nats_server` lives in
-`TrogonStack/embedded_nats_server.rs`
-(<https://github.com/TrogonStack/embedded_nats_server.rs>).
-
-Names are copied and searched across `Cargo.toml`, `use` paths, URLs, local
-checkout directories and code search. Keeping the stem identical means none of
-those places needs a transformation. The `.rs` suffix marks the language for a
-repository that is a Rust implementation.
-
-This rule has a boundary:
-
-- Multi-package workspaces and multi-language repositories keep their own
-  repository naming.
-- Other ecosystems follow their own package conventions. An Elixir repository
-  such as `commanded_eventstore` follows Elixir naming, not the `.rs` suffix.
-- Existing repositories **MAY** keep their current names. Renaming is not
-  required by this rule.
-
 ### Migration
 
 Existing owned names that do not conform are migration work, not permanent
@@ -134,9 +112,3 @@ renames. This proposal does not itself rename packages or source directories.
 - [Cargo metadata and manifest paths](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html)
 - [Cargo dependency aliases](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#renaming-dependencies-in-cargotoml)
 - [Rust keywords](https://doc.rust-lang.org/reference/keywords.html)
-
-## Changelog
-
-- 2026-12-05: Amended in place. Status remains Draft. Repositories that hold a
-  single Rust package are named after the package followed by `.rs`; existing
-  repositories **MAY** keep their names.
