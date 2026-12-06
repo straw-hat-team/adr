@@ -70,9 +70,10 @@ rename the package, library target or source directory. Generated macro paths
 
 ### Scope of the spelling rule
 
-Repository names, product names, project-container directories, images and
-executables keep their own naming policies. Third-party package names **MUST**
-remain those provided upstream. Cargo features are also separate:
+Repository names follow [ADR#5588951337](../5588951337/README.md). Product
+names, project-container directories, images and executables keep their own
+naming policies. Third-party package names **MUST** remain those provided
+upstream. Cargo features are also separate:
 [ADR#7592933658](../7592933658/README.md) keeps `macros` and `test-support`.
 
 A binary name **MAY** remain kebab-case even when its containing Cargo package
