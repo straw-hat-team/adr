@@ -27,6 +27,12 @@ A repository that holds a single package in a single language **MUST** be named
 `<package>.<extension>`: the package name verbatim, spelled as its ecosystem
 spells it, followed by the source file extension of the language.
 
+The repository name follows the package name, never the other way around. It
+copies the package name's separators exactly, `_` or `-`, and you **MUST NOT**
+rename a package to fit a repository name. A crate `embedded_nats_server`
+lives in `embedded_nats_server.rs`, and an npm package `foo-bar` lives in
+`foo-bar.ts`.
+
 | Language   | Repository name | Notes                                                             |
 | ---------- | --------------- | ----------------------------------------------------------------- |
 | Rust       | `<package>.rs`  | `embedded_nats_server.rs` holds the crate `embedded_nats_server`. |
