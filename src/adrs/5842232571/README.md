@@ -65,7 +65,9 @@ a new language never needs a naming decision.
   has source in one language only. This is the exception
   [ADR#9316364013](../9316364013/README.md) lets the owning ADR make: the
   `<extension>workspace/` names stay reserved, and you **MUST** move the
-  toolchain into its workspace when a second language arrives.
+  toolchain into its workspace when a second language workspace arrives.
+  Source kept inside a package as that package's build input does not count
+  as a second language.
 - You **MUST** make each workspace the root of exactly one toolchain: its
   workspace-level manifest and lockfile sit directly in it, such as
   `Cargo.toml` and `Cargo.lock`, `go.work` or a single `go.mod`, `mix.exs`
@@ -138,19 +140,26 @@ a new language never needs a naming decision.
   it by the directory its path names, so it either keeps its old directory
   or is released as a new module under the new path, with the old module's
   `go.mod` marked `// Deprecated:` in its last release.
-- A package archive contains only files inside the package directory. Cargo's
-  `cargo package` and a git dependency both build from that directory, so Go
-  source that a crate's `build.rs` compiles cannot sit in a sibling
-  `goworkspace/` without breaking them. The crate `embedded_nats_server`
-  (<https://github.com/TrogonStack/embedded-nats-server.rs>) is a single
+- A package archive contains only files inside the package directory.
+  `cargo package` builds the `.crate` from that directory, so Go source that a
+  crate's `build.rs` compiles cannot sit in a sibling `goworkspace/` without
+  leaving the published crate unable to build. A git dependency checks out
+  the whole repository and could reach a sibling directory, but a crate must
+  build the same way from its archive and from git, so the archive decides.
+  The crate `embedded_nats_server`
+  (<https://github.com/TrogonStack/embedded_nats_server.rs>) is a single
   Cargo package at its repository root. Its `build.rs` compiles the Go source
   in `go/`, including `go/vendor/`, into a C archive and links it over FFI.
   The Go code is never built, tested or released on its own, so the
   repository has no Go workspace and keeps `go/` inside the package.
 - The boundary is how the code is used, not how much of it there is. If a
   second package or a standalone job starts to consume the Go code, or it
-  gets its own release, it moves into `goworkspace/` and the package depends
-  on it as any other package would, published on its own if the package is.
+  gets its own release, it moves into `goworkspace/` and is released as its
+  own Go module. Cargo cannot depend on a Go module, so a published crate that
+  still compiles it **MUST** keep a thin Go module inside the crate that
+  requires the released module and vendors it with `go mod vendor`, the same
+  way the crate already ships third-party Go code, so the archive stays
+  self-contained. `embedded_nats_server` has not crossed this boundary.
 
 ## Links
 
