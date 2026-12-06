@@ -190,7 +190,7 @@ Open points:
   repositories", yet the remote repository guide lists cleanup policies as an
   optional setting at creation. The two are not reconciled by the pages
   checked, so cleanup on `mirrors-*` repositories is unverified.
-- The commit-tagged image of a pull request carries only `pr-<commit>`, but an
+- The commit-tagged image of a pull request carries only `pr-<number>-<commit>`, but an
   image that later gets a release tag is a different tag on the same version.
   Whether a version is deleted when any one of its tags matches a delete
   policy and none matches a keep policy is not spelled out.

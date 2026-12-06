@@ -170,20 +170,22 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
   Wasm component or Crossplane package. A digest identifies the bytes but cannot be looked up in git;
   the commit can.
 
-  | Build          | Image tag            | Chart, component or Crossplane package tag |
-  | -------------- | -------------------- | ------------------------------------------ |
-  | Release        | version + `<commit>` | version                                    |
-  | Default branch | `<commit>`           | `0.0.0-sha-<commit>`                       |
-  | Pull request   | `pr-<commit>`        | `0.0.0-pr-<commit>`                        |
+  | Build          | Image tag              | Chart, component or Crossplane package tag |
+  | -------------- | ---------------------- | ------------------------------------------ |
+  | Release        | version + `<commit>`   | version                                    |
+  | Default branch | `<commit>`             | `0.0.0-sha-<commit>`                       |
+  | Pull request   | `pr-<number>-<commit>` | `0.0.0-pr-<number>-<commit>`               |
 
   Charts and components only accept SemVer, and Crossplane package versions
   follow the same column. Builds that are not a release use a prerelease,
   which sorts below every release. Helm requires a chart's tag to equal its
   version. A released chart, component or Crossplane package carries only the
   version tag, and its commit is read from
-  `org.opencontainers.image.revision`. The `pr-` mark
-  keeps a pull request build from taking the tag of the same commit built
-  later on the default branch.
+  `org.opencontainers.image.revision`. The `pr-` prefix separates preview
+  builds from default-branch builds. Include the pull request number so
+  readers can identify the publishing pull request even when multiple pull
+  requests share the same head commit. A pull request preview **MUST NOT**
+  publish a moving `pr-<number>` alias.
 
   The version in the Release row belongs to the artifact in that column. A
   chart's version is not the version of its image, see the next rule.
@@ -205,9 +207,8 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
   schedule, and lockstep versions would publish chart releases with no chart
   change and block a chart-only fix until the application releases.
 - The `0.0.0-sha-<commit>` chart of the default branch still points at the
-  image of that same commit, and the `0.0.0-pr-<commit>` chart at the `pr-`
-  image of its commit. They are builds of one commit, not releases, so the
-  chart and image agree there and nowhere else.
+  image of that same commit. The `0.0.0-pr-<number>-<commit>` chart points at
+  the `pr-<number>-<commit>` image for the same pull request and commit.
 
 - You **MUST** release an image by adding the version tag to the artifact
   already built for that commit, never by building it again. A rebuild
@@ -303,8 +304,8 @@ existing tag, and Artifact Registry cannot exempt `latest` from that rule.
 
   ```txt
   ghcr.io/<owner>
-  ├── images/shop/api                     1.4.0, <commit>, pr-<commit>
-  ├── charts/shop/api                     2.1.0, 0.0.0-sha-<commit>
+  ├── images/shop/api                     1.4.0, <commit>, pr-<number>-<commit>
+  ├── charts/shop/api                     2.1.0, 0.0.0-sha-<commit>, 0.0.0-pr-<number>-<commit>
   ├── wasm-components/acme/greeter        0.3.0
   ├── crossplane/provider-widgets/provider-widgets 1.2.3
   └── mirrors/docker-hub/library/postgres 16

@@ -7,22 +7,27 @@ is `shop`.
 
 ## Pull request
 
-Commit `3f2c…4e3f` is pushed to a pull request branch. The build publishes a
-multi-platform image and a prerelease chart, both marked `pr-`:
+Commit `3f2c…4e3f` is pushed to pull request 42. The build publishes a
+multi-platform image and a prerelease chart whose tags include the pull
+request number and the full head SHA.
 
 ```sh
+commit_sha="$(git rev-parse HEAD)"
+image_tag="pr-42-${commit_sha}"
+chart_version="0.0.0-${image_tag}"
+
 docker buildx build --platform linux/amd64,linux/arm64 \
   --annotation "index:org.opencontainers.image.source=https://github.com/acme/shop" \
-  --annotation "index:org.opencontainers.image.revision=3f2c…4e3f" \
-  -t ghcr.io/acme/images/shop/api:pr-3f2c…4e3f --push .
+  --annotation "index:org.opencontainers.image.revision=${commit_sha}" \
+  -t "ghcr.io/acme/images/shop/api:${image_tag}" --push .
 
-helm package devops/helm/charts/api --version 0.0.0-pr-3f2c…4e3f \
-  --app-version pr-3f2c…4e3f
-helm push api-0.0.0-pr-3f2c…4e3f.tgz oci://ghcr.io/acme/charts/shop
+helm package devops/helm/charts/api --version "$chart_version" \
+  --app-version "$image_tag"
+helm push "api-${chart_version}.tgz" oci://ghcr.io/acme/charts/shop
 ```
 
 Helm appends the chart name, so the chart lands at
-`ghcr.io/acme/charts/shop/api:0.0.0-pr-3f2c…4e3f`.
+`ghcr.io/acme/charts/shop/api:0.0.0-pr-42-3f2c…4e3f`.
 
 ## Default branch
 
