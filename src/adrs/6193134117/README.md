@@ -69,6 +69,13 @@ provider only from a `v<version>` tag.
   Registry only publishes providers from repositories named that way, and
   only from a `v<version>` tag, so a provider in a subdirectory cannot be
   published whatever it is tagged.
+- A legacy package **MAY** keep tagging `v<version>` when it already
+  released under that tag and its consumers resolve releases by the tag's
+  shape, so a new shape would break them. Examples are a GitHub Action used as
+  `uses: owner/repo@v1`, or an install script or Homebrew formula that builds
+  its download URL from `v<version>`. The package **MUST** be the only package
+  in its repository and **MUST** opt in explicitly through the shared
+  release-please action. A new package **MUST NOT** use this exception.
 - There are no other exceptions. A repository with a Go module and other
   packages tags the Go module the Go way and every other package
   `<component>@v<version>`.
@@ -96,7 +103,9 @@ provider only from a `v<version>` tag.
 - The shared release-please action in
   [TrogonStack/github-actions](https://github.com/TrogonStack/github-actions/tree/main/actions/release-please)
   rejects any configuration that resolves to another tag shape, so a
-  repository cannot release outside this format.
+  repository cannot release outside this format. A legacy package opts in
+  with the action's `legacy-v-tag: true` input and
+  `"include-component-in-tag": false`.
 
 ### Migration
 
