@@ -77,8 +77,9 @@ provider only from a `v<version>` tag.
   in its repository and **MUST** opt in explicitly through the shared
   release-please action. A new package **MUST NOT** use this exception. The
   exception is a stopgap, not a permanent shape: a legacy package **SHOULD**
-  move to `<component>@v<version>` as soon as its consumers allow, keeping its
-  old tags where they are.
+  move to `<component>@v<version>` as soon as its consumers allow, and
+  **MUST** move no later than its next major version, since that release
+  already breaks its consumers. It keeps its old tags where they are.
 - There are no other exceptions. A repository with a Go module and other
   packages tags the Go module the Go way and every other package
   `<component>@v<version>`.
