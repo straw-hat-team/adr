@@ -36,6 +36,13 @@ provider only from a `v<version>` tag.
 - You **MUST** tag every release of a package `<component>@v<version>`,
   whether or not its repository holds other packages. For example,
   `embedded_nats_server@v0.1.0` or `@trogonstack/oxlint-plugin@v0.0.2`.
+- The `v` **MUST** directly precede the version. It marks where the version
+  starts, so a reader or tool always knows which part of the tag is the
+  version, even when the component itself contains `@`, digits or a
+  version-like suffix, such as `@trogonstack/oxlint-plugin@v0.0.2` or
+  `http2@v1.0.0`. Anything we later add to a tag can then sit outside the
+  `v<version>` part without conflicting with it, and tools that parse tags
+  keep working, so the format can grow without a breaking change.
 - `<component>` **MUST** be the package's published name, spelled exactly as
   its registry spells it: the Cargo `[package].name`, the npm `name` with its
   scope, the Hex application name. A release with no registry, such as a
