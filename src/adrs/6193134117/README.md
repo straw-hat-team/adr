@@ -75,7 +75,10 @@ provider only from a `v<version>` tag.
   `uses: owner/repo@v1`, or an install script or Homebrew formula that builds
   its download URL from `v<version>`. The package **MUST** be the only package
   in its repository and **MUST** opt in explicitly through the shared
-  release-please action. A new package **MUST NOT** use this exception.
+  release-please action. A new package **MUST NOT** use this exception. The
+  exception is a stopgap, not a permanent shape: a legacy package **SHOULD**
+  move to `<component>@v<version>` as soon as its consumers allow, keeping its
+  old tags where they are.
 - There are no other exceptions. A repository with a Go module and other
   packages tags the Go module the Go way and every other package
   `<component>@v<version>`.
