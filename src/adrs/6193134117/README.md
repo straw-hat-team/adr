@@ -61,9 +61,14 @@ provider only from a `v<version>` tag.
 
 - A Go module **MUST** use the tag Go requires instead: `v<version>` for a
   module at the repository root, and `<path>/v<version>` for a module in a
-  subdirectory, where `<path>` is the module's directory. This covers
-  Terraform providers, which are Go modules that the Terraform Registry also
-  only publishes from `v<version>`.
+  subdirectory. `<path>` is the module's directory without a trailing
+  major-version directory, so a module in `v2/` tags `v2.0.0` and one in
+  `sub/v2/` tags `sub/v2.0.0`.
+- A Terraform provider **MUST** live at the root of its own
+  `terraform-provider-<name>` repository and tag `v<version>`. The Terraform
+  Registry only publishes providers from repositories named that way, and
+  only from a `v<version>` tag, so a provider in a subdirectory cannot be
+  published whatever it is tagged.
 - There are no other exceptions. A repository with a Go module and other
   packages tags the Go module the Go way and every other package
   `<component>@v<version>`.
@@ -84,9 +89,10 @@ provider only from a `v<version>` tag.
   }
   ```
 
-- A Go module at the repository root uses `"include-component-in-tag": false`.
-  A Go module in a subdirectory uses `"tag-separator": "/"` with `component`
-  set to its directory.
+- A Go module at the repository root, including a Terraform provider, uses
+  `"include-component-in-tag": false`. A Go module in a subdirectory uses
+  `"tag-separator": "/"` with `component` set to its directory without a
+  trailing major-version directory.
 - The shared release-please action in
   [TrogonStack/github-actions](https://github.com/TrogonStack/github-actions/tree/main/actions/release-please)
   rejects any configuration that resolves to another tag shape, so a
@@ -98,11 +104,16 @@ provider only from a `v<version>` tag.
   pipelines has consumed. Lockfiles, pinned references and the Go checksum
   database record it, and they break when it changes. A release that nothing
   has consumed yet **MAY** be deleted and cut again under the new tag.
-- When switching a repository to this format, you **MUST** set
-  `last-release-sha` in its release-please configuration to the commit of its
-  latest release under the old tag, so the next changelog starts there, and
-  remove it after the first release under the new tag. Old tags stay where
-  they are.
+- When switching a repository to this format, you **MUST** first tag, for
+  each package, the commit of its latest release with the new tag of that
+  same version, such as `trogonobjectid@v0.4.0` on the commit of `v0.4.0`.
+  Release-please finds a package's previous release by its component and
+  version, and otherwise by that exact tag, so each package's history starts
+  at its own last release: changes that shipped are not listed again, and
+  unreleased changes still reach its next changelog and version. A package
+  whose existing tags already carry its component, such as
+  `my_package-v1.0.0`, needs no new tag, since its releases already
+  match by component and version. Old tags stay where they are.
 
 ## Consequences
 
