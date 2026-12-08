@@ -48,6 +48,12 @@ single in-cluster writer that runs before the code that depends on it.
   the compiled schema at build time, as
   [ADR#1427717799](../1427717799/README.md) requires for generated
   documents, and show its diff in review from CI.
+- You **MUST** keep the top level of `authz/` to `root.zed`, `deps.toml`,
+  `deps.lock`, an optional `README.md`, and one directory per module named
+  after its prefix. Nothing else belongs there.
+- You **MUST NOT** keep documentation in `authz/` beyond that `README.md`
+  and comments in the sources. Guides and diagrams go with the rest of the
+  repository's documentation.
 - You **MAY** place `authz/` next to a single service when the model
   belongs to that service alone. It **MUST** still use the same name.
 
@@ -61,6 +67,12 @@ A module is the part of the model one service owns.
 - Every definition in a module **MUST** be named `<prefix>/<resource>`,
   with a singular `snake_case` resource, such as `docs/document`. A module
   **MUST NOT** define anything outside its prefix.
+- A module directory **MUST** be flat and hold only `.zed` files,
+  `catalog.yaml`, and zed validation files.
+- A module **MUST** keep the same path, `authz/<prefix>/`, in the
+  repository that owns it and in the composer. zed resolves imports and
+  validation `schemaFile` paths by location, not by name as WIT resolves
+  `deps/`, so moving a module breaks its references.
 - A module **MUST** provide `module.zed`, which imports every other schema
   file in the module and nothing outside it. zed rejects imports that
   leave their directory, so the root, not the module, wires modules
@@ -164,9 +176,10 @@ Exactly one repository composes the model for each SpiceDB instance.
   `authz/` do not change, so the schema does not change.
 - A composer **MUST** list remote modules in `authz/deps.toml`, naming
   each module's repository, path, and tracked branch, and **MUST** pin
-  each to a commit in `authz/deps.lock`. zed has no dependency manager,
-  so a mise task fetches each module into `authz/<prefix>/`, where git
-  ignores it.
+  each to a commit in `authz/deps.lock`, the same file names WIT uses.
+  zed has no dependency manager, so a mise task fetches each module into
+  `authz/<prefix>/`. A composer repository holds only the core, so its
+  `.gitignore` ignores every `authz/` subdirectory except the core.
 
   ```toml
   # authz/deps.toml
