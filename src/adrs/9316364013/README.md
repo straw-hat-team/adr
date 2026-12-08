@@ -36,6 +36,7 @@ decided by the ADR that owns it, linked from the table.
   | `devops/infra/`           | the live estate: Terragrunt and GitOps     | [ADR#6561361204](../6561361204/README.md) |
   | `proto/`, `wit/`, `otel/` | schema sources, one directory per language | [ADR#4711775939](../4711775939/README.md) |
   | `openapi/`, `asyncapi/`   | interface documents, one per specification | [ADR#1427717799](../1427717799/README.md) |
+  | `authz/`                  | authorization models                       | [ADR#6705650166](../6705650166/README.md) |
   | `<extension>workspace/`   | one language toolchain each                | [ADR#5842232571](../5842232571/README.md) |
   | `projects/`               | isolated projects                          | [ADR#0752163629](../0752163629/README.md) |
 
