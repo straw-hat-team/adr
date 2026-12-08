@@ -89,18 +89,29 @@ A module is the part of the model one service owns.
   **MUST** provide at least one zed validation file whose `schemaFile` is
   `../root.zed`. A module cannot be validated alone, because it references
   core definitions.
-- A module **MUST** reference only its own definitions and core
-  definitions. A type two services both need moves to the core.
+- A module **MUST** reference only its own definitions, core definitions,
+  and shared module definitions. A shared module exists to be referenced
+  by other modules, such as one holding the user type of an identity
+  provider, and has its own owner like any module. A module **MUST NOT**
+  reference another service's module. A type two services both need moves
+  to the core or to a shared module.
 - `CODEOWNERS` **MUST** name the owning team for each `authz/<prefix>/`.
 
 ### Core
 
-The core is the shared part of the model: principals, groups, service
-accounts, the resource hierarchy, roles, and role bindings.
+The core is the shared part of the model that modules contribute to. It
+**MUST** hold the role and role binding definitions that modules spread
+their partials into. It **MAY** also hold principals, groups, service
+accounts, and the resource hierarchy, or leave any of them to shared
+modules. What else goes in the core is the owner's call; this ADR does not
+prescribe it.
 
-- The core **MUST** live in `authz/<core prefix>/`, such as `authz/iam/`,
-  and follows the module rules except that its owner is the platform team
-  that owns the SpiceDB instance.
+- The core **MUST** live in `authz/<core prefix>/` and follows the module
+  rules except that its owner is the platform team that owns the SpiceDB
+  instance.
+- The core prefix is the owner's choice. `iam` in this ADR's examples is
+  illustrative, not required, and so are the other definition names in
+  the examples.
 - `authz/root.zed` **MUST** import the core and each module's
   `module.zed`, and nothing else.
 
