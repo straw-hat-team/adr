@@ -73,7 +73,7 @@ an identity schema for every product.
 - **Predefined role**: A role the product creates and maintains for one service, granting
   granular access. Example: `roles/docs.documentReader`.
 - **Custom role**: A role a customer defines by selecting permissions from the catalog,
-  owned by an organization or project. Example: `organizations/acme/roles/docsAuditor`.
+  owned by an organization. Example: `organizations/acme/roles/docsAuditor`.
 - **Role binding**: An association of a role with one or more identity selectors on a
   resource, optionally subject to a condition. Example: Bind Document Reader to the
   finance group's members on the budget document.
@@ -193,8 +193,10 @@ SpiceDB relationship writes alone do not switch identities or mint tokens.
   `docs.documents.list`, `docs.documents.create`, `docs.documents.update`,
   `docs.documents.delete`. These names belong to the product's permission
   catalog, not Google's IAM registry. Each segment has its own casing:
-  - The service segment uses lowercase ASCII letters and digits only, such
-    as `docs` or `accessapproval`.
+  - The service segment uses lowercase ASCII letters and digits only, starts
+    with a letter, such as `docs` or `accessapproval`. SpiceDB identifiers
+    must start with a letter, and the segment begins every relation name
+    derived from the catalog.
   - The collection segment follows Google's
     [AIP-122](https://google.aip.dev/122) collection identifiers: plural
     lowerCamelCase, such as `documents` or `documentVersions`. Use the
@@ -236,11 +238,11 @@ SpiceDB relationship writes alone do not switch identities or mint tokens.
 
 Products **MUST** use GCP's role types and **MUST NOT** add others.
 
-| Type       | Maintained by | Name format                              | Permission updates                       |
-| ---------- | ------------- | ---------------------------------------- | ---------------------------------------- |
-| Basic      | Product       | `roles/<roleName>`                       | Product updates them                     |
-| Predefined | Product       | `roles/<service>.<roleName>`             | Product updates them                     |
-| Custom     | Customer      | `<ownerCollection>/<ownerId>/roles/<id>` | Customer updates them, never the product |
+| Type       | Maintained by | Name format                        | Permission updates                       |
+| ---------- | ------------- | ---------------------------------- | ---------------------------------------- |
+| Basic      | Product       | `roles/<roleName>`                 | Product updates them                     |
+| Predefined | Product       | `roles/<service>.<roleName>`       | Product updates them                     |
+| Custom     | Customer      | `organizations/<orgId>/roles/<id>` | Customer updates them, never the product |
 
 Role names are [AIP-122](https://google.aip.dev/122) resource names:
 alternating collection and ID segments, where everything before `roles/`
@@ -274,25 +276,21 @@ are the same value. Role names are lowerCamelCase, such as
 is a breaking change that **MUST** be announced.
 
 **Custom roles** bundle catalog permissions a customer selects, to enforce
-least privilege. They follow GCP's rules:
+least privilege. They follow GCP's rules, except for who owns them:
 
-- A custom role is always owned by exactly one organization or project from
+- A custom role is always owned by exactly one organization from
   [ADR#1917971986](../1917971986/README.md), such as
-  `organizations/acme/roles/docsAuditor` or
-  `projects/budget/roles/releaseApprover`. Workspaces and folders
-  **MUST NOT** own custom roles; define the role on the organization to use
-  it on a workspace or folder.
-- A custom role **MUST** only be granted on its owner and the owner's
-  descendants.
+  `organizations/acme/roles/docsAuditor`, and can be granted on any
+  resource in that organization. Workspaces, folders, and projects
+  **MUST NOT** own custom roles.
 - The role ID is everything after `roles/`. It contains only ASCII
   letters, digits, underscores, and periods, is at most 64 bytes, and
   **MUST NOT** change after creation.
 - The product **MUST NOT** change a custom role's permissions. When a
   custom role was based on predefined roles, its description records
   them, so the customer can compare it after those roles change.
-- Products **MUST** document a per-owner limit on custom roles. GCP allows
-  300 per organization and 300 per project; project roles do not count
-  toward the organization's limit.
+- Products **MUST** document a per-organization limit on custom roles. GCP
+  allows 300 per organization.
 - Only a small set of trusted principals **SHOULD** be able to edit
   custom roles.
 
@@ -447,6 +445,12 @@ rules automatically; permission expressions must implement them explicitly.
 - **Use `snake_case` collection segments to match SpiceDB.** Rejected
   because catalog names are product-facing and follow GCP and AIP-122;
   the recorded mapping already translates them to local identifiers.
+- **Let projects own custom roles, as GCP does.** Rejected because a GCP
+  project is a hierarchy node, while a project in
+  [ADR#1917971986](../1917971986/README.md) is a resource that its work
+  references through `project_id`. It has no descendants, so a role it
+  owned could not be granted on its tasks without a new inheritance rule.
+  Adding an owner later is compatible; removing one is not.
 - **Use unqualified `roles/` names for custom roles.** Rejected because
   two owners could choose the same ID, and the owner determines which
   permissions are applicable.

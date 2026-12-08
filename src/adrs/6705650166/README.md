@@ -232,12 +232,21 @@ backstop, not the process.
   back to confirm it. Its Flux `Kustomization` **MUST** set
   `wait: true`, so a failed write stops the rollout, and `force: true`,
   because a Job cannot be changed in place.
+- The writer Job **MUST** set `ttlSecondsAfterFinished`, so Kubernetes
+  removes it once it finishes and Flux recreates it on its next
+  reconciliation. A write that failed while SpiceDB was down then runs
+  again without a new release. The Job always writes the schema of the
+  release it belongs to, so rerunning a successful write changes nothing.
 - No CI job **MUST** write a schema. The writer Job **MUST** be the only
   workload that mounts the schema-write credential.
 - Every other service that uses the instance **MUST** add an `authz/`
   stage that verifies instead of writing: it reads the live schema and
-  fails unless the definitions under its prefix match the module its
-  release ships. The service's `app/` stage depends on it, so code never
+  fails unless every definition, relation, and permission the release's
+  module declares is present with the same type or expression. That
+  includes what its partials contribute to the core role and role binding,
+  which are found by the `<prefix>_` name. Additions the release does not
+  know about **MUST NOT** fail the check, so an older release can still
+  roll back onto a newer schema. The service's `app/` stage depends on it, so code never
   runs ahead of its schema.
 - Services **MUST** write relationships only for definitions under their
   own prefix. Relationships on core definitions, including roles and role
