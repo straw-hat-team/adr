@@ -42,8 +42,12 @@ single in-cluster writer that runs before the code that depends on it.
   or `policies/`. `permissions/` and `policies/` already name concepts in
   [ADR#3086429157](../3086429157/README.md).
 - You **MUST** keep only hand-written sources in `authz/`: `.zed` schema
-  files, permission catalog entries, and zed validation files. The one
-  exception is the compiled schema in `authz/gen/`. Configuration that drives a tool goes under `.config/<tool>/`.
+  files, permission catalog entries, and zed validation files. It also
+  holds the files that describe the model as a module, `deps.toml` and its
+  `deps.lock`, as `wit/` and `proto/` keep theirs under
+  [ADR#4711775939](../4711775939/README.md), and the compiled schema in
+  `authz/gen/`. Configuration that drives a tool, such as the fetch task,
+  goes under `.config/<tool>/`.
 - You **MUST** commit the compiled schema as `authz/gen/schema.zed`, written
   by `zed schema compile authz/root.zed --out authz/gen/schema.zed`, so
   every pull request shows the exact schema SpiceDB will receive. CI
