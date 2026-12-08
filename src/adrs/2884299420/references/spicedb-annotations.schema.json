@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/spicedb-annotations.schema.json",
+  "title": "SpiceDB mapping annotations",
+  "description": "Keys under the spicedb.trogonapis.com/ prefix on a permission catalog entry.",
+  "type": "object",
+  "properties": {
+    "spicedb.trogonapis.com/resource-type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*/[a-z][a-z0-9_]*$"
+    },
+    "spicedb.trogonapis.com/permission": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}[a-z0-9]$"
+    },
+    "spicedb.trogonapis.com/check-target": {
+      "enum": ["resource", "parent"]
+    }
+  },
+  "propertyNames": {
+    "if": {
+      "pattern": "^spicedb\\.trogonapis\\.com/"
+    },
+    "then": {
+      "enum": [
+        "spicedb.trogonapis.com/resource-type",
+        "spicedb.trogonapis.com/permission",
+        "spicedb.trogonapis.com/check-target"
+      ]
+    }
+  },
+  "dependentRequired": {
+    "spicedb.trogonapis.com/resource-type": [
+      "spicedb.trogonapis.com/permission",
+      "spicedb.trogonapis.com/check-target"
+    ],
+    "spicedb.trogonapis.com/permission": [
+      "spicedb.trogonapis.com/resource-type",
+      "spicedb.trogonapis.com/check-target"
+    ],
+    "spicedb.trogonapis.com/check-target": ["spicedb.trogonapis.com/resource-type", "spicedb.trogonapis.com/permission"]
+  }
+}

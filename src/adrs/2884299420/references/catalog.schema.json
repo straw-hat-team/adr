@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/catalog.schema.json",
+  "title": "Permission catalog module file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service", "permissions", "roles"],
+  "properties": {
+    "service": {
+      "$ref": "#/$defs/service"
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/permission"
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/role"
+      }
+    }
+  },
+  "$defs": {
+    "service": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*$"
+    },
+    "permissionName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-zA-Z0-9]*\\.[a-z][a-zA-Z0-9]*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "level": {
+      "enum": ["organization", "workspace", "folder", "project"]
+    },
+    "stage": {
+      "enum": ["PREVIEW", "GA", "DEPRECATED"]
+    },
+    "annotations": {
+      "type": "object",
+      "propertyNames": {
+        "maxLength": 317,
+        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "permission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "title",
+        "description",
+        "stage",
+        "customRolesSupportLevel",
+        "applicableLevels",
+        "annotations"
+      ],
+      "if": {
+        "properties": {
+          "stage": {
+            "enum": ["PREVIEW", "DEPRECATED"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "customRolesSupportLevel": {
+            "const": "NOT_SUPPORTED"
+          }
+        }
+      },
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/permissionName"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "customRolesSupportLevel": {
+          "enum": ["SUPPORTED", "NOT_SUPPORTED"]
+        },
+        "annotations": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/annotations"
+            },
+            {
+              "$ref": "spicedb-annotations.schema.json"
+            },
+            {
+              "required": [
+                "spicedb.trogonapis.com/resource-type",
+                "spicedb.trogonapis.com/permission",
+                "spicedb.trogonapis.com/check-target"
+              ]
+            }
+          ]
+        },
+        "applicableLevels": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/level"
+          }
+        },
+        "dependencies": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/permissionName"
+          }
+        }
+      }
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "includedPermissions"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^roles/([a-z][a-z0-9]*\\.)?[a-z][a-zA-Z0-9]*$"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "annotations": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/annotations"
+            },
+            {
+              "propertyNames": {
+                "not": {
+                  "pattern": "^spicedb\\.trogonapis\\.com/"
+                }
+              }
+            }
+          ]
+        },
+        "includedPermissions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/permissionName"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "name": {
+            "pattern": "^roles/[a-z][a-z0-9]*\\."
+          }
+        }
+      },
+      "then": {
+        "required": ["title", "description", "stage"]
+      }
+    }
+  }
+}

@@ -286,7 +286,9 @@ least privilege. They follow GCP's rules, except for who owns them:
 - The role ID is everything after `roles/`. It contains only ASCII
   letters, digits, underscores, and periods, is at most 64 bytes, and
   **MUST NOT** change after creation.
-- The product **MUST NOT** change a custom role's permissions. When a
+- The product **MUST NOT** change a custom role's permissions, except to
+  remove a permission that is being retired and already grants nothing,
+  as [ADR#2884299420](../2884299420/README.md) describes. When a
   custom role was based on predefined roles, its description records
   them, so the customer can compare it after those roles change.
 - Products **MUST** document a per-organization limit on custom roles. GCP
@@ -322,6 +324,7 @@ entries under its service segment and keeps them in its `authz/` module,
 as [ADR#6705650166](../6705650166/README.md) defines. The product aggregates those entries
 into one catalog that role editors, documentation, and enforcement read.
 Roles **MUST** contain only catalog permissions.
+[ADR#2884299420](../2884299420/README.md) defines the file format.
 
 Each catalog entry records:
 
@@ -336,8 +339,8 @@ Each catalog entry records:
   does not mean supported.
 - **Applicable levels**: The hierarchy levels whose custom roles can use
   the permission. A permission that only takes effect on an ancestor
-  level, such as `docs.folders.list` in a project-owned role, can never
-  be exercised there. Role editors **MUST** show it as non-applicable and
+  level, such as `docs.folders.list` in a role bound on a project, can
+  never be exercised there. Role editors **MUST** show it as non-applicable and
   **MUST NOT** add it, as GCP's console does.
 - **Dependencies**: Other permissions this one is only effective with,
   such as `docs.documents.setIamPolicy` needing
@@ -473,6 +476,7 @@ contracts follow the naming rules when this ADR is approved.
 
 - [Cloud terminology comparison and source evidence](./references/cloud-terminology.md)
 - [ADR#6705650166](../6705650166/README.md): Authorization models live in authz/ and deploy through one schema writer
+- [ADR#2884299420](../2884299420/README.md): Permission catalog files follow GCP's IAM permission and role resources
 - [GCP IAM overview](https://docs.cloud.google.com/iam/docs/overview)
 - [GCP roles overview](https://docs.cloud.google.com/iam/docs/roles-overview)
 - [GCP allow policies](https://docs.cloud.google.com/iam/docs/policies)
