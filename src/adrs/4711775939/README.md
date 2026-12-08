@@ -68,15 +68,18 @@ wit-parser reads a directory as one package: "All `*.wit` files in `path` are
 parsed as a single package", and it looks for dependencies only in the `deps/`
 directory next to them.
 
-- You **MUST** keep a single WIT package directly under `wit/`, with its
-  manifest in `wit/deps.toml`, its lock in `wit/deps.lock`, and fetched
-  dependencies in `wit/deps/`. These are the wit-deps defaults.
-- You **MUST** keep exactly one package per `wit/`. When a repository
-  publishes more than one, each **MUST** get its own `wit/` next to the
-  component that owns it, with its own `deps.toml`, `deps.lock`, and `deps/`,
-  as WASI does in `proposals/<name>/wit/` and Wasmtime in `crates/<crate>/wit/`.
-  Tools default to a directory named `wit`, and a shared `deps/` is not found
-  from another package's directory.
+- You **MUST** keep one WIT package for the project directly under the root
+  `wit/`, with its manifest in `wit/deps.toml`, its lock in `wit/deps.lock`,
+  and fetched dependencies in `wit/deps/`. These are the wit-deps defaults.
+- You **MUST** give each component its own `world` in that package rather than
+  its own package. Every binding generator selects a world by name, so
+  components share one set of interfaces and one `deps/`.
+- You **MUST** move a package to its own `wit/`, next to the component that
+  owns it, only when it is released and versioned on its own. That `wit/`
+  keeps its own `deps.toml`, `deps.lock`, and `deps/`, as WASI does in
+  `proposals/<name>/wit/` and Wasmtime in `crates/<crate>/wit/`, because
+  wit-parser reads one package per directory and finds dependencies only in
+  the `deps/` beside it.
 
   ```txt
   .
