@@ -42,15 +42,18 @@ single in-cluster writer that runs before the code that depends on it.
   or `policies/`. `permissions/` and `policies/` already name concepts in
   [ADR#3086429157](../3086429157/README.md).
 - You **MUST** keep only hand-written sources in `authz/`: `.zed` schema
-  files, permission catalog entries, and zed validation files.
-  Configuration that drives a tool goes under `.config/<tool>/`.
-- You **MUST NOT** commit the compiled schema or fetched modules. Generate
-  the compiled schema at build time, as
-  [ADR#1427717799](../1427717799/README.md) requires for generated
-  documents, and show its diff in review from CI.
+  files, permission catalog entries, and zed validation files. The one
+  exception is the compiled schema in `authz/gen/`. Configuration that drives a tool goes under `.config/<tool>/`.
+- You **MUST** commit the compiled schema as `authz/gen/schema.zed`, written
+  by `zed schema compile authz/root.zed --out authz/gen/schema.zed`, so
+  every pull request shows the exact schema SpiceDB will receive. CI
+  **MUST** regenerate it and fail when the result differs from the
+  committed file. You **MUST NOT** edit it by hand.
+- You **MUST NOT** commit fetched modules. `deps.lock` pins them, and the
+  compiled schema records what they contributed.
 - You **MUST** keep the top level of `authz/` to `root.zed`, `deps.toml`,
-  `deps.lock`, an optional `README.md`, and one directory per module named
-  after its prefix. Nothing else belongs there.
+  `deps.lock`, `gen/`, an optional `README.md`, and one directory per module
+  named after its prefix. `gen` **MUST NOT** be used as a prefix. Nothing else belongs there.
 - You **MUST NOT** keep documentation in `authz/` beyond that `README.md`
   and comments in the sources. Guides and diagrams go with the rest of the
   repository's documentation.
@@ -120,6 +123,8 @@ permission on the core role binding:
 ```txt
 authz
 ├── root.zed            # use import; imports iam/* and each <prefix>/module.zed
+├── gen
+│   └── schema.zed      # compiled, committed, checked by CI
 ├── iam
 │   ├── principal.zed
 │   ├── role.zed        # definition iam/role { ...docs_role_permissions }
@@ -179,7 +184,7 @@ Exactly one repository composes the model for each SpiceDB instance.
   each to a commit in `authz/deps.lock`, the same file names WIT uses.
   zed has no dependency manager, so a mise task fetches each module into
   `authz/<prefix>/`. A composer repository holds only the core, so its
-  `.gitignore` ignores every `authz/` subdirectory except the core.
+  `.gitignore` ignores every `authz/` subdirectory except the core and `gen/`.
 
   ```toml
   # authz/deps.toml
@@ -200,8 +205,10 @@ Exactly one repository composes the model for each SpiceDB instance.
    its own module with the local copy, and runs every validation file. A
    change that breaks another module fails in the service's pull request.
 3. After merge, automation opens a composer pull request that bumps
-   `deps.lock`. The composer's CI validates, compiles, and posts the
-   compiled schema diff, and merges the bump when it passes.
+   `deps.lock` and regenerates `authz/gen/schema.zed` in the same pull
+   request, so the schema change is reviewed as a diff. The composer's CI
+   validates, checks the compiled schema, and merges the bump when it
+   passes.
 
 Changes **MUST** follow expand and contract. Add a definition, relation, or
 permission and deploy it before any code uses it. Remove one only after no
@@ -212,7 +219,7 @@ backstop, not the process.
 ### Deployment
 
 - The composer's CI **MUST** build one schema artifact per change: an
-  image holding the zed CLI and the compiled schema, released under the
+  image holding the zed CLI and `authz/gen/schema.zed`, released under the
   tag format of [ADR#6193134117](../6193134117/README.md). The same
   artifact is promoted from cluster to cluster.
 - The artifact **MUST** be deployed through GitOps under
