@@ -63,7 +63,7 @@ with identical shape and identical key rules, distinguished only by
 lifetime. Resources and projections expose only the first; they never
 carry a `transient_annotations` field (see Lifetime contract):
 
-```
+```text
 annotations:           { <key>: <string>, ... }
 transient_annotations: { <key>: <string>, ... }   # written records only
 ```
@@ -133,6 +133,22 @@ decentralized uniqueness. It is not a live pointer to a DNS record:
   system name rather than corporate branding. Migrating to a new prefix
   means writing new keys going forward; keys under the old prefix remain
   valid in persisted records forever and `MUST NOT` be rewritten.
+
+### Choosing a prefix domain
+
+Google keeps its company domain out of machine-facing names: products use
+their own domain, and APIs without a product of their own live under
+`googleapis.com`. Prefixes follow the same split:
+
+- A prefix owned by a product `SHOULD` use the product's domain, such as
+  `trogondb.com/`.
+- A prefix with no product of its own, such as one written by shared
+  tooling or by the integration with a third-party system, `SHOULD` be a
+  subdomain of `trogonapis.com` named for the system that owns it, such as
+  `spicedb.trogonapis.com/`.
+- A prefix `SHOULD NOT` use the company domain `trogonstack.com`. It names
+  the organization rather than a system, so it is the name most likely to
+  change.
 
 ### Lifetime contract
 
