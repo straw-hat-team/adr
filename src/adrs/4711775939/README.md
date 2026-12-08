@@ -71,12 +71,12 @@ directory next to them.
 - You **MUST** keep a single WIT package directly under `wit/`, with its
   manifest in `wit/deps.toml`, its lock in `wit/deps.lock`, and fetched
   dependencies in `wit/deps/`. These are the wit-deps defaults.
-- You **MUST** use `wit/<package>/` for every package when a repository
-  publishes more than one, and **MUST** give each its own `deps.toml`,
-  `deps.lock`, and `deps/`. A shared `wit/deps/` is not found by tools pointed
-  at `wit/<package>/`. Run wit-deps with `--manifest`, `--lock`, and `--deps`
-  for each package.
-- You **MUST NOT** use `deps` as a package directory name.
+- You **MUST** keep exactly one package per `wit/`. When a repository
+  publishes more than one, each **MUST** get its own `wit/` next to the
+  component that owns it, with its own `deps.toml`, `deps.lock`, and `deps/`,
+  as WASI does in `proposals/<name>/wit/` and Wasmtime in `crates/<crate>/wit/`.
+  Tools default to a directory named `wit`, and a shared `deps/` is not found
+  from another package's directory.
 
   ```txt
   .
@@ -86,18 +86,6 @@ directory next to them.
       ├── deps.toml
       ├── deps.lock
       └── deps/
-  ```
-
-  ```txt
-  .
-  └── wit
-      ├── <package>
-      │   ├── *.wit
-      │   ├── deps.toml
-      │   ├── deps.lock
-      │   └── deps/
-      └── <package>
-          └── ...
   ```
 
 ### OpenTelemetry semantic conventions
@@ -126,5 +114,6 @@ directory next to them.
 - [wkg `--wit-dir` default](https://github.com/bytecodealliance/wasm-pkg-tools/blob/main/crates/wkg/src/wit.rs)
 - [wit-parser directory resolution](https://docs.rs/wit-parser/latest/wit_parser/struct.Resolve.html#method.push_dir)
 - [wit-deps](https://github.com/bytecodealliance/wit-deps)
+- [WASI proposals, one `wit/` per package](https://github.com/WebAssembly/WASI/tree/main/proposals)
 - [Weaver registry commands](https://github.com/open-telemetry/weaver/blob/main/crates/weaver_cli/README.md)
 - [Weaver, define your own telemetry schema](https://github.com/open-telemetry/weaver/blob/main/docs/define-your-own-telemetry-schema.md)
