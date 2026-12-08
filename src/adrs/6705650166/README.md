@@ -1,0 +1,282 @@
+---
+id: '6705650166'
+title: Authorization models live in authz/ and deploy through one schema writer
+state: Draft
+created: 2026-12-07
+tags: [directory, authorization, spicedb, zed, gitops, deployment]
+category: Platform
+---
+
+# Authorization models live in authz/ and deploy through one schema writer
+
+## Context
+
+[ADR#3086429157](../3086429157/README.md) defines the authorization
+vocabulary, the permission catalog, and how catalog names map to SpiceDB.
+It does not say where those sources live, how several services contribute
+to one model, or how the model reaches a running SpiceDB.
+
+A SpiceDB instance holds exactly one schema, and `WriteSchema` replaces all
+of it. Services that share resources share one permission system, so they
+cannot each write their own piece at runtime. SpiceDB's composable schemas
+let many `.zed` files compile into one schema: `use import` pulls files in,
+and `use partial` lets a file add relations and permissions to a definition
+another file owns. Composition happens in tooling; SpiceDB only ever sees
+the compiled result.
+
+[ADR#9316364013](../9316364013/README.md) reserves root directories for
+schema sources and forbids naming one after the tool that processes it, so
+neither `spicedb/` nor `zed/` can hold these files.
+
+## Resolution
+
+Chosen option: reserve `authz/` for authorization model sources, let each
+service own a module under its catalog prefix, compose modules in one
+place per SpiceDB instance, and deploy the compiled schema through a
+single in-cluster writer that runs before the code that depends on it.
+
+### Directory
+
+- You **MUST** keep authorization model sources in `authz/` at the
+  repository root, and **MUST NOT** use `spicedb/`, `zed/`, `permissions/`,
+  or `policies/`. `permissions/` and `policies/` already name concepts in
+  [ADR#3086429157](../3086429157/README.md).
+- You **MUST** keep only hand-written sources in `authz/`: `.zed` schema
+  files, permission catalog entries, and zed validation files. It also
+  holds the files that describe the model as a module, `deps.toml` and its
+  `deps.lock`, as `wit/` and `proto/` keep theirs under
+  [ADR#4711775939](../4711775939/README.md), and the compiled schema in
+  `authz/gen/`. Configuration that drives a tool, such as the fetch task,
+  goes under `.config/<tool>/`.
+- You **MUST** commit the compiled schema as `authz/gen/schema.zed`, written
+  by `zed schema compile authz/root.zed --out authz/gen/schema.zed`, so
+  every pull request shows the exact schema SpiceDB will receive. CI
+  **MUST** regenerate it and fail when the result differs from the
+  committed file. You **MUST NOT** edit it by hand.
+- You **MUST NOT** commit fetched modules. `deps.lock` pins them, and the
+  compiled schema records what they contributed.
+- You **MUST** keep the top level of `authz/` to `root.zed`, `deps.toml`,
+  `deps.lock`, `gen/`, an optional `README.md`, and one directory per module
+  named after its prefix. `gen` **MUST NOT** be used as a prefix. Nothing else belongs there.
+- You **MUST NOT** keep documentation in `authz/` beyond that `README.md`
+  and comments in the sources. Guides and diagrams go with the rest of the
+  repository's documentation.
+- You **MAY** place `authz/` next to a single service when the model
+  belongs to that service alone. It **MUST** still use the same name.
+
+### Modules
+
+A module is the part of the model one service owns.
+
+- A module **MUST** live in `authz/<prefix>/`, where `<prefix>` is the
+  service segment of its catalog names: `docs.documents.get` belongs to
+  the `docs` module.
+- Every definition in a module **MUST** be named `<prefix>/<resource>`,
+  with a singular `snake_case` resource, such as `docs/document`. A module
+  **MUST NOT** define anything outside its prefix.
+- A module directory **MUST** be flat and hold only `.zed` files,
+  `catalog.yaml`, and zed validation files.
+- A module **MUST** keep the same path, `authz/<prefix>/`, in the
+  repository that owns it and in the composer. zed resolves imports and
+  validation `schemaFile` paths by location, not by name as WIT resolves
+  `deps/`, so moving a module breaks its references.
+- A module **MUST** provide `module.zed`, which imports every other schema
+  file in the module and nothing outside it. zed rejects imports that
+  leave their directory, so the root, not the module, wires modules
+  together.
+- A module **MUST** provide `catalog.yaml`, holding its permission catalog
+  entries as [ADR#3086429157](../3086429157/README.md) defines them, and
+  **MUST** provide at least one zed validation file whose `schemaFile` is
+  `../root.zed`. A module cannot be validated alone, because it references
+  core definitions.
+- A module **MUST** reference only its own definitions and core
+  definitions. A type two services both need moves to the core.
+- `CODEOWNERS` **MUST** name the owning team for each `authz/<prefix>/`.
+
+### Core
+
+The core is the shared part of the model: principals, groups, service
+accounts, the resource hierarchy, roles, and role bindings.
+
+- The core **MUST** live in `authz/<core prefix>/`, such as `authz/iam/`,
+  and follows the module rules except that its owner is the platform team
+  that owns the SpiceDB instance.
+- `authz/root.zed` **MUST** import the core and each module's
+  `module.zed`, and nothing else.
+
+### Custom roles are data
+
+Custom roles from [ADR#3086429157](../3086429157/README.md) are created by
+customers at runtime, so roles **MUST** be relationship data, not schema.
+Each catalog permission becomes a relation on the core role and a
+permission on the core role binding:
+
+- A module **MUST** contribute its permissions to the core through
+  partials named `<prefix>_role_permissions` and
+  `<prefix>_role_binding_permissions`. The core definitions spread each
+  module's partials.
+- The relation for a catalog permission **MUST** be its catalog name in
+  `snake_case` with dots replaced by underscores: `docs.documents.get` is
+  `docs_documents_get`, and `docs.documentVersions.get` is
+  `docs_document_versions_get`. The result **MUST** fit SpiceDB's
+  identifier limit of 64 characters.
+- Composition **MUST** fail when two modules claim the same relation.
+  `zed validate` reports the duplicate; `zed schema compile` does not, so
+  CI **MUST** run validation and not only compilation.
+
+```txt
+authz
+├── root.zed            # use import; imports iam/* and each <prefix>/module.zed
+├── gen
+│   └── schema.zed      # compiled, committed, checked by CI
+├── iam
+│   ├── principal.zed
+│   ├── role.zed        # definition iam/role { ...docs_role_permissions }
+│   └── role_binding.zed
+└── docs
+    ├── module.zed      # imports role.zed and document.zed
+    ├── role.zed        # partial docs_role_permissions, docs_role_binding_permissions
+    ├── document.zed    # definition docs/document { permission get = ... }
+    ├── catalog.yaml
+    └── validation.yaml # schemaFile: "../root.zed"
+```
+
+```zed
+// authz/docs/role.zed
+use partial
+
+partial docs_role_permissions {
+    relation docs_documents_get: iam/principal:*
+    relation docs_documents_update: iam/principal:*
+}
+
+partial docs_role_binding_permissions {
+    permission docs_documents_get = principal & role->docs_documents_get
+    permission docs_documents_update = principal & role->docs_documents_update
+}
+```
+
+```zed
+// authz/docs/document.zed
+definition docs/document {
+    relation binding: iam/role_binding
+
+    permission get = binding->docs_documents_get
+    permission update = binding->docs_documents_update
+}
+```
+
+Writing `iam/role:document_reader#docs_documents_get@iam/principal:*` puts
+the permission in the role. Binding that role to Alice on the budget
+document lets `docs/document:budget#get` succeed for her and
+`docs/document:budget#update` fail. A new custom role is new relationship
+data, with no schema change. The example omits the resource hierarchy.
+
+### Composer
+
+Exactly one repository composes the model for each SpiceDB instance.
+
+- While one service uses the instance, that service's repository **MUST**
+  be the composer: its `authz/` holds `root.zed`, the core, and its own
+  module.
+- When a second service needs the instance, the core and `root.zed`
+  **MUST** move to a composer repository with their history, and each
+  service keeps its own module in its own `authz/<prefix>/`. Paths inside
+  `authz/` do not change, so the schema does not change.
+- A composer **MUST** list remote modules in `authz/deps.toml`, naming
+  each module's repository, path, and tracked branch, and **MUST** pin
+  each to a commit in `authz/deps.lock`, the same file names WIT uses.
+  zed has no dependency manager, so a mise task fetches each module into
+  `authz/<prefix>/`. A composer repository holds only the core, so its
+  `.gitignore` ignores every `authz/` subdirectory except the core and `gen/`.
+
+  ```toml
+  # authz/deps.toml
+  [docs]
+  repository = "https://github.com/acme/docs"
+  path = "authz/docs"
+  branch = "main"
+  ```
+
+- Products that must not share access data **MUST** use separate SpiceDB
+  instances, each with its own composer.
+
+### Changing a module
+
+1. The service changes `authz/<prefix>/` in the same pull request as the
+   code that needs it.
+2. The service's CI fetches the composer at its default branch, replaces
+   its own module with the local copy, and runs every validation file. A
+   change that breaks another module fails in the service's pull request.
+3. After merge, automation opens a composer pull request that bumps
+   `deps.lock` and regenerates `authz/gen/schema.zed` in the same pull
+   request, so the schema change is reviewed as a diff. The composer's CI
+   validates, checks the compiled schema, and merges the bump when it
+   passes.
+
+Changes **MUST** follow expand and contract. Add a definition, relation, or
+permission and deploy it before any code uses it. Remove one only after no
+deployed code uses it and its relationships are deleted. SpiceDB rejects a
+write that removes a relation still holding relationships, which is a
+backstop, not the process.
+
+### Deployment
+
+- The composer's CI **MUST** build one schema artifact per change: an
+  image holding the zed CLI and `authz/gen/schema.zed`, released under the
+  tag format of [ADR#6193134117](../6193134117/README.md). The same
+  artifact is promoted from cluster to cluster.
+- The artifact **MUST** be deployed through GitOps under
+  [ADR#6561361204](../6561361204/README.md) and
+  [ADR#6028263456](../6028263456/README.md), as an `authz/` stage. While a
+  service is the composer, the stage belongs to that service's unit,
+  chained before its `app/` stage with `dependsOn`. A composer repository
+  gets a unit of its own holding only that stage. The stage runs a
+  Kubernetes Job that calls `zed schema write` and then reads the schema
+  back to confirm it. Its Flux `Kustomization` **MUST** set
+  `wait: true`, so a failed write stops the rollout, and `force: true`,
+  because a Job cannot be changed in place.
+- The writer Job **MUST** set `ttlSecondsAfterFinished`, so Kubernetes
+  removes it once it finishes and Flux recreates it on its next
+  reconciliation. A write that failed while SpiceDB was down then runs
+  again without a new release. The Job always writes the schema of the
+  release it belongs to, so rerunning a successful write changes nothing.
+- No CI job **MUST** write a schema. The writer Job **MUST** be the only
+  workload that mounts the schema-write credential.
+- Every other service that uses the instance **MUST** add an `authz/`
+  stage that verifies instead of writing: it reads the live schema and
+  fails unless every definition, relation, and permission the release's
+  module declares is present with the same type or expression. That
+  includes what its partials contribute to the core role and role binding,
+  which are found by the `<prefix>_` name. Additions the release does not
+  know about **MUST NOT** fail the check, so an older release can still
+  roll back onto a newer schema. The service's `app/` stage depends on it, so code never
+  runs ahead of its schema.
+- Services **MUST** write relationships only for definitions under their
+  own prefix. Relationships on core definitions, including roles and role
+  bindings, **MUST** go through the core owner's API.
+
+Open-source SpiceDB has no scoped credentials: every preshared key can
+write schemas and any relationship. The single writer and the prefix
+rules are therefore enforced by which workload holds which key and by
+review, not by SpiceDB. AuthZed's commercial editions offer restricted API
+access that can enforce both.
+
+## Consequences
+
+Each service changes its part of the model in the same pull request as
+its code, while one place owns the compiled schema and its deployment.
+Adding a service means adding a `deps.toml` entry, an import in
+`root.zed`, and partial spreads in the core role definitions. Schema
+changes take two merges once a composer repository exists, one of them
+automated.
+
+## Links
+
+- [ADR#9316364013](../9316364013/README.md): Reserved repository directories
+- [ADR#3086429157](../3086429157/README.md): GCP-aligned authorization vocabulary with SpiceDB
+- [ADR#4711775939](../4711775939/README.md): Schema source directories
+- [SpiceDB composable schemas](https://authzed.com/docs/spicedb/modeling/composable-schemas)
+- [SpiceDB schema language](https://authzed.com/docs/spicedb/concepts/schema)
+- [zed validation files](https://authzed.com/docs/spicedb/modeling/validation-testing-debugging)
+- [Flux Kustomization `wait` and `force`](https://fluxcd.io/flux/components/kustomize/kustomizations/)

@@ -1,7 +1,9 @@
 # Cloud authorization terminology
 
 This reference supports the Draft [ADR#3086429157](../README.md). The
-first-party sources below were retrieved on 2026-11-30. Vendor facts and
+first-party sources below were retrieved on 2026-11-30; sources for
+permission casing, custom roles, and deny and boundary policies were
+added on 2026-12-07. Vendor facts and
 the proposed product vocabulary are distinguished explicitly.
 
 ## Comparison
@@ -58,10 +60,92 @@ Permissions usually, but not always, correspond one-to-one with REST
 methods. [AIP-211](https://google.aip.dev/211) additionally allows an
 operation to require multiple permissions or preconditions.
 
-The roles overview distinguishes role title from role name. Predefined
-role names use `roles/SERVICE.IDENTIFIER`; custom roles have organization
-or project-qualified names. The product must define its own namespaces
-rather than pretend its roles are registered Google IAM roles.
+The roles overview does not state the casing of the resource segment.
+Its examples are plural, and Google's console lists multi-word
+collections in lowerCamelCase, such as `accessapproval.serviceAccounts.get`
+and `accesscontextmanager.accessLevels.create`. That matches
+[AIP-122](https://google.aip.dev/122): “Collection identifiers **must** be
+in `camelCase`” and “**must** be plural”, beginning with a lowercase letter
+and containing only ASCII letters and numbers. Compound verbs are also
+camelCase, such as `getIamPolicy`.
+
+### Role types
+
+The roles overview says: “There are three types of roles in IAM.”
+
+- **Basic roles** “provide broad access to Google Cloud resources.” The
+  current names are `roles/admin`, `roles/writer`, and `roles/reader`; the
+  legacy `roles/owner`, `roles/editor`, and `roles/viewer` were originally
+  called primitive roles. “In production environments, do not grant basic
+  roles unless there is no alternative.”
+- **Predefined roles** “provide granular access for a specific service and
+  are managed by Google Cloud.” “These roles are created and maintained by
+  Google,” which “automatically updates their permissions as necessary.”
+  Names use `roles/SERVICE.IDENTIFIER`.
+- **Custom roles** “provide granular access according to a user-specified
+  list of permissions.” “You are responsible for maintaining custom
+  roles.” Google recommends “routinely checking those predefined roles for
+  permission changes” when a custom role was based on them.
+
+Every role has a title, name, ID, description, stage, permissions, and
+ETag. “The role name is used to identify the role in allow policies.” For
+basic and predefined roles “the ID is the same as the role name”; for
+custom roles “the ID is everything after `roles/` in the role name.” The
+title “doesn't have to be unique” and can change at any time. The ETag
+helps “prevent concurrent updates from overwriting each other.”
+
+The [custom roles guide](https://docs.cloud.google.com/iam/docs/understanding-custom-roles)
+adds the custom role rules:
+
+- Custom roles are owned by a project or organization:
+  `projects/PROJECT_ID/roles/IDENTIFIER` and
+  `organizations/ORG_ID/roles/IDENTIFIER`. “You cannot define custom roles
+  at the folder level”; define them on the organization instead. They can
+  only be granted in the project or organization that created them.
+- The ID can be up to 64 bytes of letters, digits, underscores, and
+  periods. “You can't change role IDs, so choose them carefully.” Titles
+  are at most 100 bytes and descriptions at most 300 bytes.
+- Launch stages are `ALPHA`, `BETA`, `GA`, `DEPRECATED`, and `DISABLED`.
+  “These launch stages are informational,” but “Disabled roles still
+  appear in your IAM policies and can be granted to principals, but they
+  don't have any effect.”
+- “You can only create 300 per organization and 300 per project.”
+- “Some permissions are effective only when given together,” such as
+  `setIamPolicy` with `getIamPolicy`.
+- Only “a small number of highly trusted principals” should edit them.
+
+The [custom role management guide](https://docs.cloud.google.com/iam/docs/creating-custom-roles)
+describes deletion. “Deleted roles are suspended and cannot be used to
+create new role bindings,” and existing bindings “remain in your allow
+policies, but they have no effect.” “You can undelete a role within 7
+days.” After permanent deletion, “all role bindings that refer to the role
+are removed,” and the ID can be reused “up to 44 days after the initial
+deletion request.”
+
+**Implication:** adopt the role types as they are. The product must define
+its own owner collections rather than pretend its roles are registered
+Google IAM roles; the organization and project levels of the hierarchy
+ADR map directly to GCP's owners.
+
+### Custom role support levels
+
+The [custom role support reference](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support)
+assigns each permission a level. `SUPPORTED`: “The permission is fully
+supported in custom roles.” `TESTING`: Google is testing compatibility;
+the permission can be added but may behave unexpectedly and is not
+recommended for production. `NOT_SUPPORTED`: “The permission is not
+supported in custom roles.” If the API response omits the level, the
+permission is supported.
+
+The custom roles guide adds that a project-level custom role cannot use
+permissions that only work at the organization or folder level, such as
+`resourcemanager.folders.list`, because those resources sit above the
+project. Google's console shows such permissions as non-applicable in
+the custom role editor.
+
+**Implication:** a permission catalog needs more than names. Each entry
+needs its support level and the levels where it applies, so role editors
+can refuse permissions that would never take effect.
 
 **Implication:** make permission the stable authorization term. Action
 describes the attempted application operation. Adopt dotted catalog names
@@ -83,8 +167,27 @@ roles rather than directly to principals.
 **Implication:** use `allow policy`, `role binding`, and `condition` for
 product access-management contracts. A binding has a resource, a role,
 identity selectors, and an optional condition. Keep `grant` as the act or
-result of conferring access. Use qualified names for deny or limit policy
-instead of treating every access rule as part of an allow policy.
+result of conferring access. Do not treat every access rule as part of an
+allow policy.
+
+### Deny and principal access boundary policies
+
+The [deny policies overview](https://docs.cloud.google.com/iam/docs/deny-overview)
+says a denied principal “can't do anything that requires that permission,
+regardless of the IAM roles they've been granted,” because “IAM always
+checks relevant deny policies before checking relevant allow policies.”
+Deny policies attach to a project, folder, or organization and are
+inherited by lower-level resources.
+
+[Principal access boundary policies](https://docs.cloud.google.com/iam/docs/principal-access-boundary-policies)
+“are attached to principal sets” rather than resources, and “can only
+block or not block access” and “can't grant access.” “Only allow
+policies can actually grant principals access to resources.”
+
+**Implication:** the existing hierarchy ADR's limits correspond to deny
+policies, and already evaluate before grants. Use `deny policy` for them
+in GCP-aligned language. Reserve `principal access boundary policy` for
+GCP's principal-attached mechanism; “limit policy” is not a GCP term.
 
 This vocabulary choice does not make GCP's complete evaluation algorithm
 or its one-allow-policy-per-resource constraint automatic product rules.

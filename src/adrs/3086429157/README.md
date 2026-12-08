@@ -63,16 +63,33 @@ an identity schema for every product.
   `document:budget#writer@principal:alice`
 - **Grant**: An access-conferring assignment, expressed through relationships and
   interpreted by permission expressions. Example: Assigning Alice as a document writer.
+- **Permission catalog**: The published list of every permission a product defines,
+  with the metadata role editors and enforcement need. Example: The entry for
+  `docs.documents.get`.
 - **Role**: A named collection of permissions, following GCP's meaning. It is not an
   assumable identity. Example: `roles/docs.documentReader` includes `docs.documents.get`.
+- **Basic role**: A broad, product-maintained role spanning every service, following GCP's
+  meaning. Example: `roles/reader`.
+- **Predefined role**: A role the product creates and maintains for one service, granting
+  granular access. Example: `roles/docs.documentReader`.
+- **Custom role**: A role a customer defines by selecting permissions from the catalog,
+  owned by an organization. Example: `organizations/acme/roles/docsAuditor`.
 - **Role binding**: An association of a role with one or more identity selectors on a
   resource, optionally subject to a condition. Example: Bind Document Reader to the
   finance group's members on the budget document.
 - **Allow policy**: The resource's collection of role bindings and policy metadata.
   Example: The budget document's reader and writer bindings.
-- **Policy**: A named set of access rules. Use `allow policy` for grants and
-  `deny policy` or `limit policy` when discussing those different mechanisms. Schema
-  expressions implement policy; a relationship is not itself an entire policy.
+- **Policy**: A named set of access rules. Use `allow policy` for the bindings that grant
+  access. Only allow policies grant. Schema expressions implement policy; a relationship
+  is not itself an entire policy.
+- **Deny policy**: A resource's rules that block permissions for selected identities
+  regardless of their roles, following GCP's meaning. A **limit** from
+  [ADR#1917971986](../1917971986/README.md) is the product's deny mechanism. Example:
+  Deny `docs.documents.update` to everyone outside the finance group on the budget folder.
+- **Principal access boundary policy**: GCP's separate mechanism, attached to a set of
+  principals rather than a resource, that caps which resources those principals can
+  reach. It can only block access. This ADR defines no product equivalent; the term
+  **MUST NOT** be used for resource limits.
 - **Condition**: An expression constraining when a binding grants access. A SpiceDB
   caveat can implement a condition; the terms name different layers.
 - **Caveat**: A named SpiceDB expression attached to a relationship that conditions
@@ -171,12 +188,26 @@ SpiceDB relationship writes alone do not switch identities or mint tokens.
 - Relations **SHOULD** be nouns that read as a relationship to the resource:
   `reader`, `writer`, `member`, `parent`. A relation **MUST NOT** be named
   `permission`, `action`, or `access` merely to avoid naming its meaning.
-- Public permission identifiers **SHOULD** follow GCP's common
+- Public permission identifiers **MUST** follow GCP's
   `<service>.<resourceCollection>.<verb>` form: `docs.documents.get`,
   `docs.documents.list`, `docs.documents.create`, `docs.documents.update`,
-  `docs.documents.delete`. Use plural collection names and domain verbs
-  such as `approve` where they convey a different operation. These names
-  belong to the product's permission catalog, not Google's IAM registry.
+  `docs.documents.delete`. These names belong to the product's permission
+  catalog, not Google's IAM registry. Each segment has its own casing:
+  - The service segment uses lowercase ASCII letters and digits only, starts
+    with a letter, such as `docs` or `accessapproval`. SpiceDB identifiers
+    must start with a letter, and the segment begins every relation name
+    derived from the catalog.
+  - The collection segment follows Google's
+    [AIP-122](https://google.aip.dev/122) collection identifiers: plural
+    lowerCamelCase, such as `documents` or `documentVersions`. Use the
+    singular only when the noun has no distinct plural, and never coin a
+    plural by adding `s`.
+  - The verb uses lowerCamelCase, such as `get`, `approve`, or
+    `getIamPolicy`. Use domain verbs such as `approve` or `dismiss` where
+    they convey a different operation.
+  - Catalog names **MUST NOT** contain underscores or hyphens.
+    `docs.document_versions.get` is wrong; `document_versions` is only a
+    valid local SpiceDB spelling.
 - Local SpiceDB operation permissions **SHOULD** be verbs: `get`, `list`,
   `create`, `update`, `delete`, `share`, `manage_members`. New names
   **SHOULD NOT** carry redundant `can_`, `allow_`, or `_permission` affixes.
@@ -187,23 +218,146 @@ SpiceDB relationship writes alone do not switch identities or mint tokens.
 - Computed predicates **MAY** use nouns such as `effective_member`.
   SpiceDB permits noun permissions; the noun/verb convention does not
   redefine every permission as an application action.
-- Products **MUST** record the mapping from each catalog permission to
-  its SpiceDB resource type, local permission name, and check target.
+- Products **MUST** record, in the permission catalog, the mapping from
+  each catalog permission to its SpiceDB resource type, local permission
+  name, and check target.
   For example, `docs.documents.get` maps to `document#get` on the document;
   `docs.documents.create` can map to `folder#create_document` on its parent.
   Dotted catalog names **MUST NOT** be passed as local SpiceDB identifiers.
   Compound GCP-style verbs, such as `getIamPolicy`, use a recorded local
   spelling such as `get_iam_policy`. Application action names and transport
   method names **MUST NOT** be treated as permission names without mapping.
-- Role identifiers **SHOULD** follow `roles/<service>.<roleName>`, such as
-  `roles/docs.documentReader`, with a separate human-readable title such as
-  Document Reader. Role identifiers **MUST NOT** be used as principal IDs.
-  Custom roles **MUST** have a documented owner namespace; this pattern
-  does not import GCP's organization or project resource paths.
+- Role names and IDs follow the [role types](#role-types) section. Role
+  identifiers **MUST NOT** be used as principal IDs.
 - Products **MUST** define what broad names such as `manage` include.
   `owner` **MUST NOT** mean “all permissions” by convention. Ownership and
   mutation authority retain the meanings reserved by the existing ADRs;
   `managed_by` is not an access grant.
+
+### Role types
+
+Products **MUST** use GCP's role types and **MUST NOT** add others.
+
+| Type       | Maintained by | Name format                        | Permission updates                       |
+| ---------- | ------------- | ---------------------------------- | ---------------------------------------- |
+| Basic      | Product       | `roles/<roleName>`                 | Product updates them                     |
+| Predefined | Product       | `roles/<service>.<roleName>`       | Product updates them                     |
+| Custom     | Customer      | `organizations/<orgId>/roles/<id>` | Customer updates them, never the product |
+
+Role names are [AIP-122](https://google.aip.dev/122) resource names:
+alternating collection and ID segments, where everything before `roles/`
+is the parent that owns the role. The name alone shows the role's scope:
+
+- **Global**: `roles/docs.documentReader` has no parent. The product owns
+  it, exactly one exists, and it can be granted anywhere. Only basic and
+  predefined roles are global.
+- **Per parent**: `organizations/acme/roles/docsAuditor` belongs to that
+  organization. Its ID only needs to be unique within the parent, and it
+  can only be granted on the parent and its descendants. Custom roles are
+  always per parent, and customers **MUST NOT** create global roles.
+
+Because scope is part of the name, `roles/docsAuditor` and
+`organizations/acme/roles/docsAuditor` never collide, a custom role cannot
+impersonate a product role, and the name maps directly to the role's API
+path, such as `GET /v1/organizations/acme/roles/docsAuditor`.
+
+**Basic roles** grant broad access across every service. Products that
+offer them **MUST** use GCP's current names, `roles/admin`, `roles/writer`,
+and `roles/reader`, rather than the legacy `roles/owner`, `roles/editor`,
+and `roles/viewer`, and **MUST** document their permissions like any other
+role. Documentation **MUST** recommend predefined or custom roles instead
+of basic roles in production.
+
+**Predefined roles** grant granular access for one service. The service
+owns them and adds catalog permissions to them as the service grows, so
+holders keep working without customer action. Their role name and role ID
+are the same value. Role names are lowerCamelCase, such as
+`roles/docs.documentReader`. Removing a permission from a predefined role
+is a breaking change that **MUST** be announced.
+
+**Custom roles** bundle catalog permissions a customer selects, to enforce
+least privilege. They follow GCP's rules, except for who owns them:
+
+- A custom role is always owned by exactly one organization from
+  [ADR#1917971986](../1917971986/README.md), such as
+  `organizations/acme/roles/docsAuditor`, and can be granted on any
+  resource in that organization. Workspaces, folders, and projects
+  **MUST NOT** own custom roles.
+- The role ID is everything after `roles/`. It contains only ASCII
+  letters, digits, underscores, and periods, is at most 64 bytes, and
+  **MUST NOT** change after creation.
+- The product **MUST NOT** change a custom role's permissions. When a
+  custom role was based on predefined roles, its description records
+  them, so the customer can compare it after those roles change.
+- Products **MUST** document a per-organization limit on custom roles. GCP
+  allows 300 per organization.
+- Only a small set of trusted principals **SHOULD** be able to edit
+  custom roles.
+
+Every role has these components, following GCP:
+
+- **Name**: The identifier role bindings reference.
+- **ID**: The name for basic and predefined roles; the part after `roles/`
+  for custom roles.
+- **Title**: A human-readable label of at most 100 bytes. It need not be
+  unique and can change at any time.
+- **Description**: Optional, at most 300 bytes.
+- **Stage**: `ALPHA`, `BETA`, `GA`, `DEPRECATED`, or `DISABLED`. Stages are
+  informational, except that a `DISABLED` role can still be bound but
+  grants nothing.
+- **Permissions**: Catalog permissions only.
+- **ETag**: A version marker that rejects concurrent overwrites.
+
+Deleting a custom role follows GCP's lifecycle. The role is suspended: it
+cannot be used in new role bindings, and existing bindings remain but grant
+nothing. It can be undeleted for 7 days, which restores its previous state.
+After that, permanent deletion removes every binding that references it.
+Its ID **MUST NOT** be reused within the owner until permanent deletion
+finishes.
+
+### Permission catalog
+
+Products **MUST** publish a permission catalog. Each service owns the
+entries under its service segment and keeps them in its `authz/` module,
+as [ADR#6705650166](../6705650166/README.md) defines. The product aggregates those entries
+into one catalog that role editors, documentation, and enforcement read.
+Roles **MUST** contain only catalog permissions.
+
+Each catalog entry records:
+
+- **Name**: The catalog identifier, such as `docs.documents.approve`.
+- **Title and description**: What the permission allows, written for the
+  people choosing permissions for a role.
+- **Custom role support level**: One of GCP's levels. `SUPPORTED` means the
+  permission works in custom roles. `TESTING` means it can be added but
+  may behave unexpectedly and is not recommended for production.
+  `NOT_SUPPORTED` means it **MUST NOT** be added to a custom role. Entries
+  **MUST** state the level explicitly; unlike GCP's API, an omitted level
+  does not mean supported.
+- **Applicable levels**: The hierarchy levels whose custom roles can use
+  the permission. A permission that only takes effect on an ancestor
+  level, such as `docs.folders.list` in a project-owned role, can never
+  be exercised there. Role editors **MUST** show it as non-applicable and
+  **MUST NOT** add it, as GCP's console does.
+- **Dependencies**: Other permissions this one is only effective with,
+  such as `docs.documents.setIamPolicy` needing
+  `docs.documents.getIamPolicy`. Role editors **SHOULD** warn when a role
+  includes one without the other.
+- **SpiceDB mapping**: The resource type, local permission name, and check
+  target described in the naming rules.
+
+A published permission name **MUST NOT** change meaning. Replace it with a
+new name and keep the old one until no role references it.
+
+### Deny policies take precedence
+
+Limits from [ADR#1917971986](../1917971986/README.md) follow GCP's deny
+policy semantics. A deny rule never grants access. When one applies to a
+principal and permission, the principal is denied regardless of any role
+binding, because limits are evaluated before grants, as GCP checks deny
+policies before allow policies. Deny rules on an ancestor apply to every
+descendant. Governance access that ADR#1917971986 places outside limits,
+such as audit and recovery held at the root, remains outside them.
 
 ### Bind roles, write relationships, check permissions
 
@@ -288,6 +442,18 @@ rules automatically; permission expressions must implement them explicitly.
   general product ability have different responsibilities.
 - **Call every subject a principal.** Rejected because structural resources
   and subject sets can occupy the subject position without being callers.
+- **Use `snake_case` collection segments to match SpiceDB.** Rejected
+  because catalog names are product-facing and follow GCP and AIP-122;
+  the recorded mapping already translates them to local identifiers.
+- **Let projects own custom roles, as GCP does.** Rejected because a GCP
+  project is a hierarchy node, while a project in
+  [ADR#1917971986](../1917971986/README.md) is a resource that its work
+  references through `project_id`. It has no descendants, so a role it
+  owned could not be granted on its tasks without a new inheritance rule.
+  Adding an owner later is compatible; removing one is not.
+- **Use unqualified `roles/` names for custom roles.** Rejected because
+  two owners could choose the same ID, and the owner determines which
+  permissions are applicable.
 - **Invent a storage-neutral name for every SpiceDB term.** Rejected because
   translating relation and relationship into new synonyms makes schemas,
   SDK calls, and operational documentation harder to compare.
@@ -297,16 +463,25 @@ rules automatically; permission expressions must implement them explicitly.
 Products can explain an access decision as a principal attempting an action
 on a resource, checked through permissions computed from relationships.
 Roles become explicit permission collections and bindings, with schema
-mappings rather than labels that silently stand for direct relations. Existing
+mappings rather than labels that silently stand for direct relations.
+Services take on publishing and maintaining catalog entries, and role
+editors can only offer permissions the catalog marks as usable. Existing
 published identifiers are not renamed by this proposal; new authorization
 contracts follow the naming rules when this ADR is approved.
 
 ## Links
 
 - [Cloud terminology comparison and source evidence](./references/cloud-terminology.md)
+- [ADR#6705650166](../6705650166/README.md): Authorization models live in authz/ and deploy through one schema writer
 - [GCP IAM overview](https://docs.cloud.google.com/iam/docs/overview)
 - [GCP roles overview](https://docs.cloud.google.com/iam/docs/roles-overview)
 - [GCP allow policies](https://docs.cloud.google.com/iam/docs/policies)
+- [GCP deny policies](https://docs.cloud.google.com/iam/docs/deny-overview)
+- [GCP principal access boundary policies](https://docs.cloud.google.com/iam/docs/principal-access-boundary-policies)
+- [GCP custom roles](https://docs.cloud.google.com/iam/docs/understanding-custom-roles)
+- [GCP custom role management](https://docs.cloud.google.com/iam/docs/creating-custom-roles)
+- [GCP custom role support levels](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support)
+- [AIP-122: Resource names](https://google.aip.dev/122)
 - [GCP service accounts](https://docs.cloud.google.com/iam/docs/service-account-overview)
 - [GCP service account impersonation](https://docs.cloud.google.com/iam/docs/service-account-impersonation)
 - [GCP service account authentication roles](https://docs.cloud.google.com/iam/docs/service-account-permissions)
