@@ -228,6 +228,9 @@ CI **MUST** fail the composer and every service pull request when any of
 these does not hold:
 
 - Every `name` is unique across the product catalog.
+- Every `title` is at most 100 bytes and every `description` at most 300
+  bytes in UTF-8. The JSON Schema bounds characters, not bytes, so this
+  check runs outside it.
 - Every permission has a relation in the module's
   `<prefix>_role_permissions` partial and a permission in its
   `<prefix>_role_binding_permissions` partial, and each such relation and
@@ -282,8 +285,10 @@ starts:
    the contract step of [ADR#6705650166](../6705650166/README.md).
 
 A product **MAY** stop after step 2 and keep an inert, deprecated
-permission indefinitely. A `NOT_SUPPORTED` permission was never in a
-custom role, so step 3 only touches predefined roles.
+permission indefinitely. A permission that was never `SUPPORTED` was never
+in a custom role, so step 3 only touches predefined roles. Deprecation
+makes every permission `NOT_SUPPORTED`, so the current level does not tell;
+the catalog history does.
 
 ### Retiring a predefined role
 
