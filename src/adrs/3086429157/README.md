@@ -304,11 +304,12 @@ Every role has these components, following GCP:
 - **Title**: A human-readable label of at most 100 bytes. It need not be
   unique and can change at any time.
 - **Description**: Optional, at most 300 bytes.
-- **Stage**: `PREVIEW`, `GA`, or `DEPRECATED`, the launch stages of
-  [ADR#1121224116](../1121224116/README.md). The stage is informational
-  and does not change what the role grants. GCP's IAM API still uses the
-  legacy `ALPHA`, `BETA`, and `EAP` values, which products **MUST NOT**
-  use.
+- **Stage**: `PREVIEW` or `GA`, the launch stages of
+  [ADR#1121224116](../1121224116/README.md), or `DEPRECATED` once the role
+  is marked for removal under that ADR's deprecation rule. Deprecation is a
+  notice, not a launch stage. The stage is informational and does not
+  change what the role grants. GCP's IAM API still uses the legacy
+  `ALPHA`, `BETA`, and `EAP` values, which products **MUST NOT** use.
 - **Disabled**: Whether the role is switched off. A disabled role can still
   be bound but grants nothing. GCP encodes this as a `DISABLED` stage;
   products **MUST** keep it separate, because it is the role's state, not
