@@ -34,12 +34,14 @@
     "title": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 100
+      "maxLength": 100,
+      "$comment": "The limit is 100 UTF-8 bytes. maxLength counts characters, so catalog CI checks the byte length."
     },
     "description": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 300
+      "maxLength": 300,
+      "$comment": "The limit is 300 UTF-8 bytes. maxLength counts characters, so catalog CI checks the byte length."
     },
     "stage": {
       "enum": ["PREVIEW", "GA", "DEPRECATED"]
