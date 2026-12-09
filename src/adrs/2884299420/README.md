@@ -200,9 +200,9 @@ defines them:
 
 In a product that enforces with SpiceDB, every permission entry **MUST**
 have all of these keys, and role entries **MUST NOT** have any key under
-the prefix. Each key
-is a plain string, so editors validate it as it is written; a single key
-holding JSON would hide the mapping from that validation.
+the prefix. Each key is a plain string, so editors validate it as it is
+written; a single key holding JSON would hide the mapping from that
+validation.
 
 Role names contain `.`, which SpiceDB object IDs reject. A product
 **SHOULD** store a role's object ID as its full name in unpadded base64url,
