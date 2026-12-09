@@ -197,6 +197,11 @@ Every permission entry **MUST** have all of these keys, and role entries
 editors validate it as it is written; a single key holding JSON would hide
 the mapping from that validation.
 
+Role names contain `.`, which SpiceDB object IDs reject. A product
+**SHOULD** store a role's object ID as its full name in unpadded base64url,
+as AuthZed recommends for IDs outside SpiceDB's character set, and **MUST**
+use the same encoding wherever it writes or checks that ID.
+
 ### Basic roles
 
 Basic roles span every service, so no module owns them whole:
@@ -367,3 +372,4 @@ every customer.
 - [GCP IAM `Role` resource](https://cloud.google.com/iam/docs/reference/rest/v1/organizations.roles#Role)
 - [GCP custom role support levels](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support)
 - [GCP role launch stages](https://docs.cloud.google.com/iam/docs/roles-overview#role-stages)
+- [SpiceDB identifiers and encoding](https://authzed.com/docs/spicedb/migrate-to-spicedb/overview#identifiers)
