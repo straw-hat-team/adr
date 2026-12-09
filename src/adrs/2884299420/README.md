@@ -199,8 +199,21 @@ the mapping from that validation.
 
 Role names contain `.`, which SpiceDB object IDs reject. A product
 **SHOULD** store a role's object ID as its full name in unpadded base64url,
-as AuthZed recommends for IDs outside SpiceDB's character set, and **MUST**
-use the same encoding wherever it writes or checks that ID.
+as AuthZed recommends for IDs outside SpiceDB's character set:
+
+- Encode every role name, even one that is already a valid object ID.
+  Encoding only some would leave a stored ID that cannot say whether it
+  was encoded.
+- Use the URL alphabet (`-` and `_`) without `=` padding. Base64url is
+  one-to-one, so two names never share an ID; padding and the standard
+  alphabet only add a second spelling for the same role.
+- Use one shared encoder wherever the product writes or checks the ID.
+- SpiceDB caps object IDs at 1,024 bytes, so a role name **MUST NOT**
+  exceed 768 bytes, which encodes to at most 1,024.
+
+`roleObjectId` in
+[`spicedb-annotations.schema.json`](./references/spicedb-annotations.schema.json)
+defines the encoded form for tooling that validates IDs.
 
 ### Basic roles
 

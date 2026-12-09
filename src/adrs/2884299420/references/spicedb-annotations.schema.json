@@ -4,6 +4,15 @@
   "title": "SpiceDB mapping annotations",
   "description": "Keys under the spicedb.trogonapis.com/ prefix on a permission catalog entry.",
   "type": "object",
+  "$defs": {
+    "roleObjectId": {
+      "$comment": "A role's SpiceDB object ID: its full name in unpadded base64url, always, even when the name is already a valid ID. Base64url is one-to-one, so two names never share an ID. SpiceDB caps object IDs at 1024 bytes, which a role name of at most 768 bytes always fits. The pattern rejects '=', the standard alphabet's '+' and '/', and lengths no unpadded encoding produces.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$"
+    }
+  },
   "properties": {
     "spicedb.trogonapis.com/resource-type": {
       "type": "string",

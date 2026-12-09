@@ -127,7 +127,9 @@
       "properties": {
         "name": {
           "type": "string",
-          "pattern": "^roles/([a-z][a-z0-9]*\\.)?[a-z][a-zA-Z0-9]*$"
+          "pattern": "^roles/([a-z][a-z0-9]*\\.)?[a-z][a-zA-Z0-9]*$",
+          "maxLength": 768,
+          "$comment": "The name is ASCII, so 768 characters is 768 bytes, whose unpadded base64url fits SpiceDB's 1024-byte object ID limit."
         },
         "title": {
           "$ref": "#/$defs/title"
