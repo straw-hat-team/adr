@@ -48,9 +48,14 @@ compiled schema.
   `service`, `permissions`, and `roles`. `service` **MUST** equal the
   module prefix. `roles` **MAY** be empty.
 - The file **MUST** validate against
-  [`catalog.schema.json`](./references/catalog.schema.json), and **SHOULD**
-  reference it in a `yaml-language-server` comment so editors validate it
-  as it is written.
+  [`catalog.schema.json`](./references/catalog.schema.json), the catalog
+  itself, which depends on no enforcement engine. A product that enforces
+  with SpiceDB **MUST** validate against
+  [`spicedb-catalog.schema.json`](./references/spicedb-catalog.schema.json)
+  instead, which adds the [SpiceDB annotations](#spicedb-annotations) every
+  permission needs.
+- The file **SHOULD** reference its schema in a `yaml-language-server`
+  comment so editors validate it as it is written.
 - Fields **MUST** use GCP's lowerCamelCase JSON names wherever GCP defines
   the field, and the same convention for product fields.
 - Entries **MUST NOT** record what another rule already derives. The
@@ -59,7 +64,7 @@ compiled schema.
   [ADR#6705650166](../6705650166/README.md) defines, so it is not a field.
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/catalog.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/spicedb-catalog.schema.json
 # Excerpt: the docs.documents.list and docs.documents.getIamPolicy entries are omitted.
 service: docs
 permissions:
@@ -192,10 +197,12 @@ defines them:
   the resource the action names, and `parent` when it runs on an existing
   parent, such as creating a document or listing a folder's documents.
 
-Every permission entry **MUST** have all of these keys, and role entries
-**MUST NOT** have any key under the prefix. Each key is a plain string, so
-editors validate it as it is written; a single key holding JSON would hide
-the mapping from that validation.
+In a product that enforces with SpiceDB, every permission entry **MUST**
+have all of these keys, which
+[`spicedb-catalog.schema.json`](./references/spicedb-catalog.schema.json)
+requires. Role entries **MUST NOT** have any key under the prefix. Each key
+is a plain string, so editors validate it as it is written; a single key
+holding JSON would hide the mapping from that validation.
 
 Role names contain `.`, which SpiceDB object IDs reject. A product
 **SHOULD** store a role's object ID as its full name in unpadded base64url,
@@ -245,6 +252,9 @@ Basic roles span every service, so no module owns them whole:
 CI **MUST** fail the composer and every service pull request when any of
 these does not hold:
 
+- Every module file validates against its JSON Schema:
+  `spicedb-catalog.schema.json` in a product that enforces with SpiceDB,
+  `catalog.schema.json` otherwise.
 - Every `name` is unique across the product catalog.
 - Every `title` is at most 100 bytes and every `description` at most 300
   bytes in UTF-8. The JSON Schema bounds characters, not bytes, so this
@@ -375,6 +385,7 @@ every customer.
 
 - [Catalog JSON Schema](./references/catalog.schema.json)
 - [SpiceDB annotations JSON Schema](./references/spicedb-annotations.schema.json)
+- [SpiceDB catalog JSON Schema](./references/spicedb-catalog.schema.json)
 - [ADR#3086429157](../3086429157/README.md): GCP-aligned authorization vocabulary with SpiceDB
 - [ADR#6705650166](../6705650166/README.md): Authorization models live in authz/ and deploy through one schema writer
 - [ADR#1917971986](../1917971986/README.md): Organization, workspace, folder, and project

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/spicedb-catalog.schema.json",
+  "title": "Permission catalog module file enforced with SpiceDB",
+  "description": "A catalog per catalog.schema.json in which every permission carries the full SpiceDB mapping.",
+  "$ref": "catalog.schema.json",
+  "properties": {
+    "permissions": {
+      "items": {
+        "required": ["annotations"],
+        "properties": {
+          "annotations": {
+            "required": [
+              "spicedb.trogonapis.com/resource-type",
+              "spicedb.trogonapis.com/permission",
+              "spicedb.trogonapis.com/check-target"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

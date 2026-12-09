@@ -62,7 +62,7 @@
     "permission": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "title", "description", "stage", "customRolesSupportLevel", "annotations"],
+      "required": ["name", "title", "description", "stage", "customRolesSupportLevel"],
       "if": {
         "required": ["stage"],
         "properties": {
@@ -101,13 +101,6 @@
             },
             {
               "$ref": "spicedb-annotations.schema.json"
-            },
-            {
-              "required": [
-                "spicedb.trogonapis.com/resource-type",
-                "spicedb.trogonapis.com/permission",
-                "spicedb.trogonapis.com/check-target"
-              ]
             }
           ]
         },
