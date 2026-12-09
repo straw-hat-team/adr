@@ -239,39 +239,44 @@ Basic roles span every service, so no module owns them whole:
 ### Product catalog
 
 - The composer **MUST** merge every module's `catalog.yaml` into
-  `authz/gen/catalog.json`, sorted by name, and commit it beside
-  `authz/gen/schema.zed`. CI **MUST** regenerate it and fail when the
-  result differs from the committed file.
-- The schema artifact from [ADR#6705650166](../6705650166/README.md)
-  **MUST** carry `catalog.json`, so a cluster's catalog and schema always
-  come from the same release. Role editors and documentation **MUST** read
-  that file, not module sources.
+  `authz/gen/catalog.json`, sorted by name, and commit it. CI **MUST**
+  regenerate it and fail when the result differs from the committed file.
+  Role editors and documentation **MUST** read that file, not module
+  sources.
+- In a product that enforces with SpiceDB, the file sits beside
+  `authz/gen/schema.zed`, and the schema artifact from
+  [ADR#6705650166](../6705650166/README.md) **MUST** carry `catalog.json`,
+  so a cluster's catalog and schema always come from the same release.
 
 ### Checks
 
 CI **MUST** fail the composer and every service pull request when any of
 these does not hold:
 
-- Every module file validates against `catalog.schema.json` and, in a
-  product that enforces with SpiceDB, separately against
-  `spicedb-catalog.schema.json`.
+- Every module file validates against `catalog.schema.json`.
 - Every `name` is unique across the product catalog.
 - Every `title` is at most 100 bytes and every `description` at most 300
   bytes in UTF-8. The JSON Schema bounds characters, not bytes, so this
   check runs outside it.
+- Every `dependencies` and `includedPermissions` entry names a permission
+  in the catalog.
+- Against the base branch, no permission is removed unless the base
+  already marks it `DEPRECATED`, no predefined role is removed unless the
+  base already marks it `disabled`, and no `name` is renamed.
+
+In a product that enforces with SpiceDB, CI **MUST** also fail when any of
+these does not hold:
+
+- Every module file validates, on its own, against
+  `spicedb-catalog.schema.json`.
 - Every permission has a relation in the module's
   `<prefix>_role_permissions` partial and a permission in its
   `<prefix>_role_binding_permissions` partial, and each such relation and
   permission has a catalog entry. The catalog and the schema list the
   same permissions.
 - Every `spicedb.trogonapis.com/resource-type` is a definition in the
-  compiled schema, and its `spicedb.trogonapis.com/permission` is a permission
-  on it.
-- Every `dependencies` and `includedPermissions` entry names a permission
-  in the catalog.
-- Against the base branch, no permission is removed unless the base
-  already marks it `DEPRECATED`, no predefined role is removed unless the
-  base already marks it `disabled`, and no `name` is renamed.
+  compiled schema, and its `spicedb.trogonapis.com/permission` is a
+  permission on it.
 
 zed validates the schema, not the catalog, so these checks are a separate
 tool run by the same CI job.
