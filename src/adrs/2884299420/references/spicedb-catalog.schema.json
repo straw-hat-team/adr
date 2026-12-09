@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/spicedb-catalog.schema.json",
+  "title": "SpiceDB rules for a permission catalog module file",
+  "description": "A second validation, run on its own next to catalog.schema.json, for products that enforce with SpiceDB. It checks only the SpiceDB rules and leaves the catalog shape to catalog.schema.json.",
+  "type": "object",
+  "properties": {
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["annotations"],
+        "properties": {
+          "annotations": {
+            "$ref": "#/$defs/permissionAnnotations"
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 768,
+            "$comment": "The name is ASCII, so 768 characters is 768 bytes, whose unpadded base64url fits SpiceDB's 1024-byte object ID limit."
+          },
+          "annotations": {
+            "type": "object",
+            "propertyNames": {
+              "not": {
+                "pattern": "^spicedb\\.trogonapis\\.com/"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "permissionAnnotations": {
+      "type": "object",
+      "required": [
+        "spicedb.trogonapis.com/resource-type",
+        "spicedb.trogonapis.com/permission",
+        "spicedb.trogonapis.com/check-target"
+      ],
+      "properties": {
+        "spicedb.trogonapis.com/resource-type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*/[a-z][a-z0-9_]*$"
+        },
+        "spicedb.trogonapis.com/permission": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}[a-z0-9]$"
+        },
+        "spicedb.trogonapis.com/check-target": {
+          "enum": ["resource", "parent"]
+        }
+      },
+      "propertyNames": {
+        "if": {
+          "pattern": "^spicedb\\.trogonapis\\.com/"
+        },
+        "then": {
+          "enum": [
+            "spicedb.trogonapis.com/resource-type",
+            "spicedb.trogonapis.com/permission",
+            "spicedb.trogonapis.com/check-target"
+          ]
+        }
+      }
+    },
+    "roleObjectId": {
+      "$comment": "A role's SpiceDB object ID: its full name in unpadded base64url, always, even when the name is already a valid ID. Base64url is one-to-one, so two names never share an ID. SpiceDB caps object IDs at 1024 bytes, which a role name of at most 768 bytes always fits. The pattern rejects '=', the standard alphabet's '+' and '/', lengths no unpadded encoding produces, and a last character with nonzero unused bits, so each name has exactly one accepted ID.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-][AQgw]|[A-Za-z0-9_-]{2}[AEIMQUYcgkosw048])?$"
+    }
+  }
+}

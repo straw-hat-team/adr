@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/catalog.schema.json",
+  "title": "Permission catalog module file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service", "permissions", "roles"],
+  "properties": {
+    "service": {
+      "$ref": "#/$defs/service"
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/permission"
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/role"
+      }
+    }
+  },
+  "$defs": {
+    "service": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*$"
+    },
+    "permissionName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-zA-Z0-9]*\\.[a-z][a-zA-Z0-9]*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "$comment": "The limit is 100 UTF-8 bytes. maxLength counts characters, so catalog CI checks the byte length."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "$comment": "The limit is 300 UTF-8 bytes. maxLength counts characters, so catalog CI checks the byte length."
+    },
+    "stage": {
+      "enum": ["PREVIEW", "GA", "DEPRECATED"]
+    },
+    "annotations": {
+      "type": "object",
+      "propertyNames": {
+        "maxLength": 317,
+        "not": {
+          "pattern": "^[^/]{254,}/"
+        },
+        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "permission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "title", "description", "stage", "customRolesSupportLevel"],
+      "if": {
+        "required": ["stage"],
+        "properties": {
+          "stage": {
+            "enum": ["PREVIEW", "DEPRECATED"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "customRolesSupportLevel": {
+            "const": "NOT_SUPPORTED"
+          }
+        }
+      },
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/permissionName"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "customRolesSupportLevel": {
+          "enum": ["SUPPORTED", "NOT_SUPPORTED"]
+        },
+        "annotations": {
+          "$ref": "#/$defs/annotations"
+        },
+        "dependencies": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/permissionName"
+          }
+        }
+      }
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "includedPermissions"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^roles/([a-z][a-z0-9]*\\.)?[a-z][a-zA-Z0-9]*$"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "annotations": {
+          "$ref": "#/$defs/annotations"
+        },
+        "includedPermissions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/permissionName"
+          }
+        }
+      },
+      "if": {
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "pattern": "^roles/[a-z][a-z0-9]*\\."
+          }
+        }
+      },
+      "then": {
+        "required": ["title", "description", "stage"]
+      }
+    }
+  }
+}

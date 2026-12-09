@@ -85,7 +85,7 @@ A module is the part of the model one service owns.
   leave their directory, so the root, not the module, wires modules
   together.
 - A module **MUST** provide `catalog.yaml`, holding its permission catalog
-  entries as [ADR#3086429157](../3086429157/README.md) defines them, and
+  entries in the format of [ADR#2884299420](../2884299420/README.md), and
   **MUST** provide at least one zed validation file whose `schemaFile` is
   `../root.zed`. A module cannot be validated alone, because it references
   core definitions.
@@ -287,6 +287,7 @@ automated.
 - [ADR#9316364013](../9316364013/README.md): Reserved repository directories
 - [ADR#3086429157](../3086429157/README.md): GCP-aligned authorization vocabulary with SpiceDB
 - [ADR#4711775939](../4711775939/README.md): Schema source directories
+- [ADR#2884299420](../2884299420/README.md): Permission catalog files follow GCP's IAM permission and role resources
 - [SpiceDB composable schemas](https://authzed.com/docs/spicedb/modeling/composable-schemas)
 - [SpiceDB schema language](https://authzed.com/docs/spicedb/concepts/schema)
 - [zed validation files](https://authzed.com/docs/spicedb/modeling/validation-testing-debugging)
