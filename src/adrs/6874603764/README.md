@@ -125,8 +125,10 @@ schemas of its own.
    **MUST NOT** define packages under `trogon.`, and `trogon.<product>.`
    is forbidden for any product name.
 2. Every product or tool that publishes its own schemas, called an
-   owner here, has the package root `trogon<name>.`, whether or not it
-   owns a domain. Tools and products follow the same rule. The current
+   owner here, **MUST** form its root by appending the joined owner label
+   from [ADR#0184938998](../0184938998/README.md) to `trogon`. For example,
+   the DNS label `order-book` produces `trogonorderbook.v1`. Ownership of a
+   matching domain is optional. The current
    roots are `trogondb.`, `trogonkv.`, `trogonstream.`, `trogonlang.`,
    `trogonos.`, `trogonbrowser.`, `trogonai.`, `trogoncloud.` for the
    hosted control plane, and `trogonatlas.` for Atlas. Every owner
@@ -222,10 +224,9 @@ schemas of its own.
     [ADR#0184938998](../0184938998/README.md) for the DNS allocation.
 11. Language options derive from the package and from the owner's
     identifier namespace, never the reverse. `java_package` **MUST**
-    begin with the owner's reversed identifier namespace,
-    `com.trogonstack.` for a shared package and `com.trogonstack.<name>.`
-    for an owner, such as `com.trogonstack.db.` and
-    `com.trogonstack.atlas.`, per the
+    begin with `com.trogonstack.` for a shared package. An owner's
+    `java_package` **MUST** add the joined owner label to that prefix, as in
+    `com.trogonstack.db` and `com.trogonstack.orderbook`, per the
     reverse-DNS rule of [ADR#0184938998](../0184938998/README.md).
     Languages whose namespaces are PascalCase, such as C# through
     `csharp_namespace` and Elixir through the generator's module prefix,

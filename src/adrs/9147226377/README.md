@@ -56,9 +56,9 @@ cluster, obtained through the DNS-01 challenge, which proves control of
 the zone without any host being reachable, and served by a reverse proxy
 such as Caddy or Traefik, or by cert-manager inside Kubernetes. The same
 names, and the same wildcard, cover databases, queues, and other
-non-HTTP services, or those services rely on the overlay's own
-encryption. Every device already trusts the result, because the trust
-root is the public one it shipped with.
+non-HTTP services. A service that terminates the encrypted overlay on its own
+host can rely on that transport under the conditions below. Clients using
+TLS already trust the public certificate authority.
 
 Within that pattern `.internal` still has a job. A Kubernetes cluster
 needs a cluster domain, workloads inside a mesh need identities that a
@@ -187,8 +187,9 @@ records, split DNS** (chosen).
    [ADR#0184938998](../0184938998/README.md), which reserves every
    cluster label under `trogonstack.com`. These are the canonical
    private names for HTTP applications and for databases, queues, and
-   other non-HTTP services. For a delegated base of `example.org`, a
-   database connection string could name `postgres.test.example.org`. An application on a private name sets host-only
+   other non-HTTP services. For an illustrative cluster named `test-example`,
+   a database client would use `postgres.test-example.trogonstack.com`.
+   An application on a private name sets host-only
    cookies per [ADR#0184938998](../0184938998/README.md), so a cluster
    application cannot read a public application's session and the
    reverse.
@@ -208,14 +209,17 @@ records, split DNS** (chosen).
    nothing else, and **MUST NOT** hold a credential that can write the
    `trogonstack.com` apex. Browsers, phones, and developer tooling
    **MUST NOT** be required to trust a private root for any name they
-   reach.
-4. Transport on the private network is the overlay. A service reachable
-   only over the overlay **MAY** run without application-layer TLS,
-   because the overlay authenticates and encrypts every hop. That choice
-   is recorded with the cluster, next to the cluster-domain decision of
-   rule 6 and the IPv6 decision of rule 10. Anything reachable from
-   outside the overlay **MUST** use TLS with a publicly trusted
-   certificate.
+   reach. The cluster wildcard covers the cluster-qualified service names
+   that clients use for TLS, including after global discovery.
+4. A service **MAY** omit application-layer TLS only when it is reachable
+   solely on the overlay and the authenticated, encrypted overlay transport
+   terminates on the service host with no onward network hop to the listener.
+   If a subnet router or gateway decrypts traffic before it reaches that host,
+   the client **MUST** use TLS through to the service and verify its identity.
+   Record the service, the overlay termination point and the TLS choice with
+   the cluster. Verify the path to the listener before recording an exception.
+   Anything reachable from outside the overlay **MUST** use TLS with a
+   publicly trusted certificate.
 5. A private certificate authority, OpenBao's PKI secrets engine, is
    scoped to workload identity: mutual TLS between workloads inside a
    cluster or a mesh, where the platform injects both the certificate
@@ -225,7 +229,9 @@ records, split DNS** (chosen).
 6. `.internal`, with the branded root `trogonstack.internal`, is
    in-cluster plumbing. A Kubernetes cluster **MAY** set its cluster
    domain to `<cluster>.trogonstack.internal` or keep `cluster.local`,
-   recorded with the cluster. A name under either **MUST NOT** be
+   recorded with the cluster. Before adopting a branded suffix, operators
+   **MUST** configure charts to use that domain or use service names that
+   resolve through the pod's DNS search list. A name under either **MUST NOT** be
    referenced from outside its cluster, in client configuration, or by a
    person; the name of rule 1 is what crosses a cluster boundary, and
    the cluster's ingress or resolver maps it onto the in-cluster name.
@@ -236,9 +242,15 @@ records, split DNS** (chosen).
    names such as MagicDNS `<host>.<tailnet>.ts.net` **MAY** exist and
    **MAY** be alias targets, and **MUST NOT** be the canonical name in
    any configuration.
-8. `<service>.global.trogonstack.com` **MAY** be served by the resolver
-   as the union of that service's instances across every cluster, which
-   is the app-first "any instance anywhere" lookup of the prior scheme.
+8. The private resolver **MAY** support service discovery under
+   `<service>.global.trogonstack.com` across participating clusters. When
+   enabled, it **MUST** return the cluster-qualified names of eligible
+   targets, for example as DNS SRV targets. The client **MUST** use
+   the selected target's canonical name for the connection and, when using
+   TLS, verify the certificate against that name. The global name
+   **MUST NOT** be used as a TLS server name because a cluster wildcard does
+   not cover it. Clients that accept only a TLS hostname use a cluster-qualified
+   hostname directly.
    `global` is a reserved label and **MUST NOT** name a real cluster.
    Resolver support for it is optional per environment, and where it is
    absent the name **MUST NOT** resolve at all rather than resolve to
@@ -272,10 +284,9 @@ records, split DNS** (chosen).
 
 ## Consequences
 
-- There is one scheme to teach. A `trogonstack.com` name with a cluster
-  label is private, resolves only on the overlay, and carries the
-  cluster's wildcard; a `trogonstack.com` name without one is the public
-  edge. A reader can tell which is which without consulting anyone.
+- Cluster-qualified service names and optional global discovery records
+  resolve only on the overlay. TLS clients verify the cluster-qualified
+  name. Public application names resolve to the public edge.
 - No person installs a private root, ever. The private certificate
   authority exists only where a platform injects trust into a workload,
   and a browser warning on a private name is a real failure rather than
@@ -292,10 +303,10 @@ records, split DNS** (chosen).
   between them changes its `<cluster>` label and nothing else, and a
   connection string points at a name that survives the move of the
   machine behind it.
-- `.internal` and `cluster.local` are invisible to users. Charts that
-  hardcode `cluster.local` keep working, a cluster that wants a branded
-  cluster domain can have one, and neither choice is visible outside the
-  cluster.
+- Charts with hardcoded `cluster.local` names work on clusters that retain
+  that suffix. A cluster adopting a branded suffix needs compatible chart
+  configuration before the change. External clients keep the same private
+  service names in either case.
 - Overlay network names remain available as alias targets, which keeps
   the canonical name stable across a change of vendor.
 - The prior scheme's names are retired. The public-proxy form and the

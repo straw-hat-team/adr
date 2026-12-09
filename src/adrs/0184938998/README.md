@@ -43,8 +43,14 @@ Protobuf roots as specified in [ADR#6874603764](../6874603764/README.md).
   that product's page and docs. An independently deployed backend alone does
   not establish a new customer-facing product.
 - An owner that publishes its own identifiers **MUST** allocate one short
-  label, such as `kv`, `db`, `stream`, or `ai`. Record a new schema owner's
-  label in [ADR#6874603764](../6874603764/README.md) before publication.
+  DNS label. Start with a lowercase ASCII letter and use lowercase ASCII
+  letters, digits, and single hyphens between words. For example, `order-book`
+  keeps its hyphen in DNS and npm. Joining the words gives the Protobuf root
+  `trogonorderbook` and the Java package `com.trogonstack.orderbook`. The joined label
+  **MUST** be a valid Java package segment and unique among owner labels
+  after joining, so `order-book` and `orderbook` cannot be distinct owners.
+  Record a new schema owner's label in [ADR#6874603764](../6874603764/README.md)
+  before publication.
   Check its derived names in the registries and DNS zones it will use.
   A product page or a feature by itself creates no requirement to publish a
   package, operate a service, or add a DNS record.
@@ -109,9 +115,11 @@ and use another available app hostname until there is an explicit migration.
 
 An organization-operated web application that needs its own origin **MAY** use
 `<app>.trogonstack.com`. Public application hosts **MUST** resolve to the
-public edge. Product, public application, and cluster labels share that zone
-and **MUST NOT** collide with each other or reserved names such as `cloud`,
-`developers`, `idp`, `lab`, and `global`. Private services use
+public edge. A product **MAY** use its own allocated label for its application
+host, as Trogon Docs does in the example. Each label has one owner in this
+zone. Other products, applications, and clusters **MUST NOT** take an allocated
+label or a reserved platform name such as `cloud`, `developers`, `idp`, `lab`,
+or `global`. Private services use
 `<service>.<cluster>.trogonstack.com` and follow
 [ADR#9147226377](../9147226377/README.md).
 
@@ -134,7 +142,8 @@ redirects people to `developers.trogonstack.com`. An owner label **MUST NOT** ta
 existing or reserved service name. An endpoint already used by clients needs
 a compatibility plan before it can move.
 
-A product's Protobuf root **MUST** be `trogon<name>`. The shared root
+A product's Protobuf root **MUST** be `trogon` followed by the joined owner
+label, as in `trogonkv` and `trogonorderbook`. The shared root
 `trogon` is reserved for product-independent definitions. An npm SDK uses
 the publisher's scope and the product label. A schema owner publishes its Buf
 module under `buf.build/trogonstack`. The table shows proposed coordinates
