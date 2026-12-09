@@ -304,9 +304,16 @@ Every role has these components, following GCP:
 - **Title**: A human-readable label of at most 100 bytes. It need not be
   unique and can change at any time.
 - **Description**: Optional, at most 300 bytes.
-- **Stage**: `ALPHA`, `BETA`, `GA`, `DEPRECATED`, or `DISABLED`. Stages are
-  informational, except that a `DISABLED` role can still be bound but
-  grants nothing.
+- **Stage**: `PREVIEW` or `GA`, the launch stages of
+  [ADR#1121224116](../1121224116/README.md), or `DEPRECATED` once the role
+  is marked for removal under that ADR's deprecation rule. Deprecation is a
+  notice, not a launch stage. The stage is informational and does not
+  change what the role grants. GCP's IAM API still uses the legacy
+  `ALPHA`, `BETA`, and `EAP` values, which products **MUST NOT** use.
+- **Disabled**: Whether the role is switched off. A disabled role can still
+  be bound but grants nothing. GCP encodes this as a `DISABLED` stage;
+  products **MUST** keep it separate, because it is the role's state, not
+  its launch maturity.
 - **Permissions**: Catalog permissions only.
 - **ETag**: A version marker that rejects concurrent overwrites.
 
@@ -451,6 +458,9 @@ rules automatically; permission expressions must implement them explicitly.
 - **Use unqualified `roles/` names for custom roles.** Rejected because
   two owners could choose the same ID, and the owner determines where the
   role can be granted.
+- **Use the stage values of GCP's IAM API.** Rejected because they keep
+  the Alpha and Beta stages Google retired in 2020 and mix the disabled
+  state into the launch stage.
 - **Invent a storage-neutral name for every SpiceDB term.** Rejected because
   translating relation and relationship into new synonyms makes schemas,
   SDK calls, and operational documentation harder to compare.
@@ -476,6 +486,7 @@ contracts follow the naming rules when this ADR is approved.
 - [GCP allow policies](https://docs.cloud.google.com/iam/docs/policies)
 - [GCP deny policies](https://docs.cloud.google.com/iam/docs/deny-overview)
 - [GCP principal access boundary policies](https://docs.cloud.google.com/iam/docs/principal-access-boundary-policies)
+- [ADR#1121224116](../1121224116/README.md): Adopt Preview and General Availability for product launches
 - [GCP custom roles](https://docs.cloud.google.com/iam/docs/understanding-custom-roles)
 - [GCP custom role management](https://docs.cloud.google.com/iam/docs/creating-custom-roles)
 - [GCP custom role support levels](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support)
