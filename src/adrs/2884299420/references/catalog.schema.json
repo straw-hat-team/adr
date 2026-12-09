@@ -64,6 +64,7 @@
       "additionalProperties": false,
       "required": ["name", "title", "description", "stage", "customRolesSupportLevel", "annotations"],
       "if": {
+        "required": ["stage"],
         "properties": {
           "stage": {
             "enum": ["PREVIEW", "DEPRECATED"]
@@ -166,6 +167,7 @@
         }
       },
       "if": {
+        "required": ["name"],
         "properties": {
           "name": {
             "pattern": "^roles/[a-z][a-z0-9]*\\."
