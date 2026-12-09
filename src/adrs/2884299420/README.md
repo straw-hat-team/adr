@@ -68,7 +68,6 @@ permissions:
     description: Read a document's content and metadata.
     stage: GA
     customRolesSupportLevel: SUPPORTED
-    applicableLevels: [organization, workspace, folder, project]
     annotations:
       docs.example.com/owner-team: documents
       spicedb.trogonapis.com/resource-type: docs/document
@@ -79,7 +78,6 @@ permissions:
     description: Create a document in a folder.
     stage: GA
     customRolesSupportLevel: SUPPORTED
-    applicableLevels: [organization, workspace, folder]
     annotations:
       spicedb.trogonapis.com/resource-type: docs/folder
       spicedb.trogonapis.com/permission: create_document
@@ -89,7 +87,6 @@ permissions:
     description: Replace the role bindings on a document.
     stage: PREVIEW
     customRolesSupportLevel: NOT_SUPPORTED
-    applicableLevels: [organization, workspace, folder, project]
     dependencies: [docs.documents.getIamPolicy]
     annotations:
       spicedb.trogonapis.com/resource-type: docs/document
@@ -127,15 +124,8 @@ Each permission entry has GCP's `Permission` fields:
   `PREVIEW` or `DEPRECATED` permission **MUST** be `NOT_SUPPORTED`. GCP's
   `TESTING` value **MUST NOT** be used.
 
-It adds product fields that GCP keeps out of the resource:
+It adds one product field that GCP keeps out of the resource:
 
-- **`applicableLevels`**: The hierarchy levels from
-  [ADR#1917971986](../1917971986/README.md) where a binding that includes
-  the permission can take effect. A binding on a project cannot exercise
-  `docs.folders.list`, because no folder sits below a project. Role
-  editors **MUST** show the permission as non-applicable at the other
-  levels. GCP computes this from its resource types; the product records
-  it because its schema does not expose the same query.
 - **`dependencies`**: Other catalog permissions this one is only effective
   with. Role editors **SHOULD** warn when a role includes this permission
   without them. Omit the field when there are none.
@@ -338,6 +328,13 @@ the bindings instead of the roles:
   Rejected because one customer who never edits a role would keep the
   permission and its schema relation alive forever. Removing an inert
   permission changes no access.
+- **Record the hierarchy levels where each permission applies.** Deferred.
+  GCP hides permissions that cannot take effect at a level, but it
+  computes that from its resource types rather than storing it, and its
+  main use, project-level custom roles, does not exist here. A list on
+  every permission would drift from the schema. A role editor that needs
+  the warning can propose declaring, once per resource type, which levels
+  it attaches to.
 - **Generate the catalog from the schema.** Rejected because titles,
   descriptions, stages, and support levels are product decisions the
   schema does not hold. The checks keep the two in step instead.

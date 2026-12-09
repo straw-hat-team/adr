@@ -331,17 +331,11 @@ Each catalog entry records:
 - **Name**: The catalog identifier, such as `docs.documents.approve`.
 - **Title and description**: What the permission allows, written for the
   people choosing permissions for a role.
-- **Custom role support level**: One of GCP's levels. `SUPPORTED` means the
-  permission works in custom roles. `TESTING` means it can be added but
-  may behave unexpectedly and is not recommended for production.
-  `NOT_SUPPORTED` means it **MUST NOT** be added to a custom role. Entries
-  **MUST** state the level explicitly; unlike GCP's API, an omitted level
-  does not mean supported.
-- **Applicable levels**: The hierarchy levels whose custom roles can use
-  the permission. A permission that only takes effect on an ancestor
-  level, such as `docs.folders.list` in a role bound on a project, can
-  never be exercised there. Role editors **MUST** show it as non-applicable and
-  **MUST NOT** add it, as GCP's console does.
+- **Custom role support level**: `SUPPORTED` means the permission works in
+  custom roles. `NOT_SUPPORTED` means it **MUST NOT** be added to a custom
+  role. Entries **MUST** state the level explicitly; unlike GCP's API, an
+  omitted level does not mean supported. GCP's `TESTING` level is not
+  used.
 - **Dependencies**: Other permissions this one is only effective with,
   such as `docs.documents.setIamPolicy` needing
   `docs.documents.getIamPolicy`. Role editors **SHOULD** warn when a role
@@ -455,8 +449,8 @@ rules automatically; permission expressions must implement them explicitly.
   owned could not be granted on its tasks without a new inheritance rule.
   Adding an owner later is compatible; removing one is not.
 - **Use unqualified `roles/` names for custom roles.** Rejected because
-  two owners could choose the same ID, and the owner determines which
-  permissions are applicable.
+  two owners could choose the same ID, and the owner determines where the
+  role can be granted.
 - **Invent a storage-neutral name for every SpiceDB term.** Rejected because
   translating relation and relationship into new synonyms makes schemas,
   SDK calls, and operational documentation harder to compare.

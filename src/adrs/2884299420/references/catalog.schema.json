@@ -41,9 +41,6 @@
       "minLength": 1,
       "maxLength": 300
     },
-    "level": {
-      "enum": ["organization", "workspace", "folder", "project"]
-    },
     "stage": {
       "enum": ["PREVIEW", "GA", "DEPRECATED"]
     },
@@ -60,15 +57,7 @@
     "permission": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "name",
-        "title",
-        "description",
-        "stage",
-        "customRolesSupportLevel",
-        "applicableLevels",
-        "annotations"
-      ],
+      "required": ["name", "title", "description", "stage", "customRolesSupportLevel", "annotations"],
       "if": {
         "properties": {
           "stage": {
@@ -115,14 +104,6 @@
               ]
             }
           ]
-        },
-        "applicableLevels": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/level"
-          }
         },
         "dependencies": {
           "type": "array",
