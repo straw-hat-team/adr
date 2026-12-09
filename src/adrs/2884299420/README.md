@@ -48,14 +48,15 @@ compiled schema.
   `service`, `permissions`, and `roles`. `service` **MUST** equal the
   module prefix. `roles` **MAY** be empty.
 - The file **MUST** validate against
-  [`catalog.schema.json`](./references/catalog.schema.json), the catalog
-  itself, which depends on no enforcement engine. A product that enforces
-  with SpiceDB **MUST** validate against
-  [`spicedb-catalog.schema.json`](./references/spicedb-catalog.schema.json)
-  instead, which adds the [SpiceDB annotations](#spicedb-annotations) every
-  permission needs.
-- The file **SHOULD** reference its schema in a `yaml-language-server`
-  comment so editors validate it as it is written.
+  [`catalog.schema.json`](./references/catalog.schema.json), which
+  describes the catalog and knows no enforcement engine, and **SHOULD**
+  reference it in a `yaml-language-server` comment so editors validate it
+  as it is written.
+- A product that enforces with SpiceDB **MUST** also validate the file, on
+  its own, against
+  [`spicedb-catalog.schema.json`](./references/spicedb-catalog.schema.json).
+  That schema checks only the [SpiceDB rules](#spicedb-annotations), so
+  each validation stays independent of the other.
 - Fields **MUST** use GCP's lowerCamelCase JSON names wherever GCP defines
   the field, and the same convention for product fields.
 - Entries **MUST NOT** record what another rule already derives. The
@@ -64,7 +65,7 @@ compiled schema.
   [ADR#6705650166](../6705650166/README.md) defines, so it is not a field.
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/spicedb-catalog.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/catalog.schema.json
 # Excerpt: the docs.documents.list and docs.documents.getIamPolicy entries are omitted.
 service: docs
 permissions:
@@ -186,7 +187,7 @@ fields, as [AIP-128](https://google.aip.dev/128) does for Google APIs:
 This ADR reserves the `spicedb.trogonapis.com/` prefix for the SpiceDB mapping, as
 [ADR#5177934677](../5177934677/README.md) requires before a prefix is
 used. Only these keys exist under it, and
-[`spicedb-annotations.schema.json`](./references/spicedb-annotations.schema.json)
+[`spicedb-catalog.schema.json`](./references/spicedb-catalog.schema.json)
 defines them:
 
 - **`spicedb.trogonapis.com/resource-type`**: The SpiceDB definition the
@@ -198,9 +199,8 @@ defines them:
   parent, such as creating a document or listing a folder's documents.
 
 In a product that enforces with SpiceDB, every permission entry **MUST**
-have all of these keys, which
-[`spicedb-catalog.schema.json`](./references/spicedb-catalog.schema.json)
-requires. Role entries **MUST NOT** have any key under the prefix. Each key
+have all of these keys, and role entries **MUST NOT** have any key under
+the prefix. Each key
 is a plain string, so editors validate it as it is written; a single key
 holding JSON would hide the mapping from that validation.
 
@@ -219,7 +219,7 @@ as AuthZed recommends for IDs outside SpiceDB's character set:
   exceed 768 bytes, which encodes to at most 1,024.
 
 `roleObjectId` in
-[`spicedb-annotations.schema.json`](./references/spicedb-annotations.schema.json)
+[`spicedb-catalog.schema.json`](./references/spicedb-catalog.schema.json)
 defines the encoded form for tooling that validates IDs.
 
 ### Basic roles
@@ -252,9 +252,9 @@ Basic roles span every service, so no module owns them whole:
 CI **MUST** fail the composer and every service pull request when any of
 these does not hold:
 
-- Every module file validates against its JSON Schema:
-  `spicedb-catalog.schema.json` in a product that enforces with SpiceDB,
-  `catalog.schema.json` otherwise.
+- Every module file validates against `catalog.schema.json` and, in a
+  product that enforces with SpiceDB, separately against
+  `spicedb-catalog.schema.json`.
 - Every `name` is unique across the product catalog.
 - Every `title` is at most 100 bytes and every `description` at most 300
   bytes in UTF-8. The JSON Schema bounds characters, not bytes, so this
@@ -384,7 +384,6 @@ every customer.
 ## Links
 
 - [Catalog JSON Schema](./references/catalog.schema.json)
-- [SpiceDB annotations JSON Schema](./references/spicedb-annotations.schema.json)
 - [SpiceDB catalog JSON Schema](./references/spicedb-catalog.schema.json)
 - [ADR#3086429157](../3086429157/README.md): GCP-aligned authorization vocabulary with SpiceDB
 - [ADR#6705650166](../6705650166/README.md): Authorization models live in authz/ and deploy through one schema writer
