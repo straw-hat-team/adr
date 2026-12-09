@@ -75,15 +75,17 @@ new decision.
   **MUST NOT** drop, abbreviate,
   reorder or translate a word: `acme-orderbook`, `acme-ob`, `acme-book` and
   `order-book-acme` are wrong. The only exceptions are the Go, npm and JVM
-  packages, where the module path, the scope or the domain already carries
-  the brand; the table under [Name forms](#name-forms) fixes each of them.
+  packages, where the module path, publisher scope or domain identifies the
+  owner, and an explicitly allocated Protobuf package root as described
+  under [Name forms](#name-forms).
 - You **MUST NOT** pick a product name that, followed by `-`, starts the full
   name of another product, so `acme-order-book-*` matches one product only. A
   product named `acme-order` next to `acme-order-book` is wrong.
-- You **MUST NOT** end a product name with a word this ADR reserves for a
-  suffix, `server`, `worker`, `operator`, `app`, `cli`, `docs` or `website`,
-  and **MUST NOT** name a
-  product `docs` or `website`, which belong to the brand's own sites.
+- You **MUST NOT** end a product name with a reserved executable or tool
+  suffix: `server`, `worker`, `operator`, `app` or `cli`. A documentation
+  or website role reserves its full repository name within its publisher.
+  A product **MAY** be called `docs` or `website` if its derived names
+  satisfy the availability and prefix rules above.
 
 ### Repositories
 
@@ -174,10 +176,13 @@ new decision.
   the site to `<brand>-<product>-docs` only when it needs its own toolchain
   or owner, and **MUST** still keep the reference pages generated from the
   schemas in the home repository.
-- You **MUST** name a site that spans the brand's products after the brand
-  alone: `<brand>-docs` for documentation that gathers every product, and
-  `<brand>-website` for the marketing site. You **SHOULD** keep a product's
-  marketing pages in `<brand>-website`, so the brand reads as one site. You
+- For a new site that spans the brand's products, you **SHOULD** name its
+  repository for its canonical hostname. For example, the site repository
+  `acme.example` can publish the product catalog and manuals while
+  `acme-docs` holds the product named Docs. Sites already published from
+  `<brand>-docs` or `<brand>-website` **MAY** keep those names. Check existing
+  allocations before assigning a product repository in the same organization.
+  You **SHOULD** keep product marketing pages in the shared brand site. You
   **MAY** give a product its own `<brand>-<product>-website` repository, such
   as for a product marketed on a domain of its own, and **MUST** use that name
   when you do.
@@ -322,7 +327,9 @@ signing in once works everywhere, and keep the server's settings apart.
 ### Name forms
 
 You **MUST** spell each form as the table does for `acme-order-book`, made
-from a brand `acme` and a product `order-book`. A language missing from the
+from a brand `acme` and a product `order-book`. The example publisher owns
+the npm scope `@acme`. Apply the namespace rules below when a publisher has
+its own scope or has allocated a Protobuf root. A language missing from the
 table is added here before its first package is published.
 
 | Where                                        | Form                                                 |
@@ -354,10 +361,16 @@ table is added here before its first package is published.
 - The Go package and the Kotlin and Java package drop the brand and join
   the product words, because those package names are single lowercase words
   and the module path or the reverse domain already holds the brand.
-- The npm package drops the brand into the scope, `@<brand>/`, which the
-  organization owns on npm. The scope and the name together count as the
+- An npm package **MUST** use the organization's controlled publisher scope
+  in the form `@<publisher>/<product>`. A product may have a display brand
+  that differs from its publisher. The scope and name together count as the
   package prefix [ADR#0752163629](../0752163629/README.md) asks of a project,
   so `@acme/order-book-*` belongs to the `acme-order-book` project.
+- Where an organization allocates stable Protobuf roots, its allocated root
+  **MUST** take precedence over the table's default `<brand>.<product>`.
+  Append the API area when applicable and the version as usual. See
+  [ADR#6874603764](../6874603764/README.md) for a portfolio that uses
+  separate roots for shared types and product APIs.
 - The Go module path ends with `/v<N>` from major version 2 on, as Go
   requires, such as `github.com/<org>/acme-order-book.go/v2`.
 - `<reverse-domain>` is the organization's domain reversed, such as
