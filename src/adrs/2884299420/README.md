@@ -118,8 +118,10 @@ Each permission entry has GCP's `Permission` fields:
 - **`title`**: A short label for role editors, at most 100 bytes.
 - **`description`**: What the permission allows, at most 300 bytes,
   written for the person choosing permissions for a role.
-- **`stage`**: `PREVIEW`, `GA`, or `DEPRECATED`, the launch stages of
-  [ADR#1121224116](../1121224116/README.md). The stage is informational
+- **`stage`**: `PREVIEW` or `GA`, the launch stages of
+  [ADR#1121224116](../1121224116/README.md), or `DEPRECATED` once the
+  permission is marked for removal under that ADR's deprecation rule.
+  Deprecation is a notice, not a launch stage. The stage is informational
   and does not change what a check returns. GCP's IAM API still uses the
   legacy `ALPHA` and `BETA` values, which catalogs **MUST NOT** use.
 - **`customRolesSupportLevel`**: `SUPPORTED` or `NOT_SUPPORTED`, whether
