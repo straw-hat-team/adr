@@ -68,7 +68,9 @@ No contract models it and no contract can leave it out.
   distinct from times the platform observed.
 
 The platform **MUST** take the causing actor from authentication and the
-times from its own clock, never from anything the caller sent. Copying,
+recorded and accepted times from its own clock, never from anything the
+caller sent. Only the occurrence time comes from the producer, and only as
+its labeled claim. Copying,
 restoring, replicating, or rebuilding a stream **MUST** keep the original
 provenance; an operation that moves an event records its own actor and time
 on its own record, not over the original.
