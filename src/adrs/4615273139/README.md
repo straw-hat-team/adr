@@ -81,6 +81,9 @@ resolver's purpose.
   `[Field Name]Of[Parent Object Name]` as the module name.
 - You **MUST** use `resolve/3` as the resolver function name.
 - You **MUST** use the `config/2` as the config function name for the Subscription.
+- You **MUST** define `config/2` in the same module as the subscription field's
+  `resolve/3`. The topic `config/2` selects and the payload `resolve/3` shapes
+  are one contract, so they change together and live together.
 - You **MAY** use `Subscription.`, `Mutation.`, or `Query.` module prefixes to
   separate the mutations and queries under two different modules.
 - You **MUST NOT** create subdirectories/namespace to group mutations or queries.
@@ -90,6 +93,10 @@ resolver's purpose.
   defined within an object that is intended to be flattened via `import_fields`.
   The field name alone **MUST** be used as the module name since these fields
   are imported into the parent schema and lose their original object context.
+  This applies only to objects imported into `query`, `mutation`, or
+  `subscription`, directly or through another flattened object. An object
+  imported into a regular object keeps its own context, so its fields **MUST**
+  keep the `Of[Parent Object Name]` suffix.
 - You **MUST** use the same `[Field Name]Of[Parent Object Name]` convention for
   Dataloader modules that back those resolvers. Dataloaders assume the parent
   shape (e.g. `deposit_account.account_id`) and batch by parent; the `Of` suffix
@@ -104,7 +111,8 @@ resolver's purpose.
 defmodule Umbrella.Web.Graphql.Schema do
   alias Umbrella.Web.Graphql.Resolver.{
     Mutation,
-    Query
+    Query,
+    Subscription
   }
 
   enum :transaction_status do
@@ -151,6 +159,15 @@ defmodule Umbrella.Web.Graphql.Schema do
   mutation do
     field :initiate_transfer, non_null(:transfer) do
       resolve &Mutation.InitiateTransfer.resolve/3
+    end
+  end
+
+  subscription do
+    # `config/2` lives next to `resolve/3` in the same module
+    field :transfer_settled, :transfer do
+      arg :deposit_account_id, non_null(:id)
+      config &Subscription.TransferSettled.config/2
+      resolve &Subscription.TransferSettled.resolve/3
     end
   end
 end
