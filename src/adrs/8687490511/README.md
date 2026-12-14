@@ -68,17 +68,20 @@ convention so that tooling can identify service dependencies.
   return that type directly. A view tailored to one RPC stays in its
   service package.
 
-For example, a fictional library uses these packages.
+In this library example, `<root>` follows the pattern `trogon<lib>`.
+The placeholder `<lib>` stands for the owner's DNS label with hyphens
+removed. For the fictional label `book-club`, `trogon<lib>` expands to
+`trogonbookclub` under [ADR#0184938998](../0184938998/README.md).
 
-| Package                      | Definitions                                            |
-| ---------------------------- | ------------------------------------------------------ |
-| `trogonlibrary.api.v1`       | `LibraryService` for operations across areas           |
-| `trogonlibrary.api.loans.v1` | `LoanService`, `RenewLoanRequest`, `RenewLoanResponse` |
-| `trogonlibrary.loans.v1`     | `Loan`, including its due date                         |
+| Package                    | Definitions                                            |
+| -------------------------- | ------------------------------------------------------ |
+| `trogon<lib>.api.v1`       | `LibraryService` for operations across areas           |
+| `trogon<lib>.api.loans.v1` | `LoanService`, `RenewLoanRequest`, `RenewLoanResponse` |
+| `trogon<lib>.loans.v1`     | `Loan`, including its due date                         |
 
-The file `proto/trogonlibrary/api/loans/v1/loan_service.proto` imports
-`trogonlibrary/loans/v1/loan.proto`. The `loan` field of
-`RenewLoanResponse` has type `trogonlibrary.loans.v1.Loan`. The reminder
+The file `proto/trogon<lib>/api/loans/v1/loan_service.proto` imports
+`trogon<lib>/loans/v1/loan.proto`. The `loan` field of
+`RenewLoanResponse` has type `trogon<lib>.loans.v1.Loan`. The reminder
 job imports only the domain file.
 
 ### Check dependencies
@@ -86,12 +89,15 @@ job imports only the domain file.
 Service packages **MAY** import domain packages. Domain packages
 **MUST NOT** depend on service packages, directly or transitively.
 
-Repositories **MUST** check this rule in CI by following resolved
-Protobuf imports. For example, the check accepts the import from
-`loan_service.proto` to `loan.proto`. It rejects a path from a domain
-file through a shared file to `loan_service.proto`, even if the domain
-file never names an RPC. The check applies to the reserved segment under
-an owner root. Importing `google.api` annotations remains valid.
+Repositories **MUST** check resolved Protobuf imports in CI. The check
+**MUST** treat a package as a service package if it sits under
+`<root>.api` or any file in that package declares a `service`. This
+covers published services that predate the naming convention, even
+when the imported file contains only their messages.
+
+The check accepts the import from `loan_service.proto` to `loan.proto`.
+It rejects a path from a domain file through a shared file to
+`loan_service.proto`. Importing `google.api` annotations remains valid.
 
 ### Interpret the name
 
@@ -101,10 +107,15 @@ listeners. A package name grants no access.
 
 When matching a package to a Kubernetes API group under
 [ADR#6874603764](../6874603764/README.md), owners **MUST** ignore the
-reserved `api` segment. The area in `trogonlibrary.api.loans.v1` is
-`loans`, so the corresponding group is `loans.library.trogonstack.com`.
-A product-wide service package specifies no area and implies no
-Kubernetes group.
+reserved `api` segment. The area in `trogon<lib>.api.loans.v1` is
+`loans`. For the `book-club` owner, the corresponding group is
+`loans.book-club.trogonstack.com`. DNS retains the hyphen.
+
+An owner with a single area **MAY** treat that API as product-wide and
+omit the area on both sides. In that case, `trogon<lib>.api.v1` pairs
+with `book-club.trogonstack.com/v1`.
+For an owner with several areas, a product-wide service package alone
+does not identify a Kubernetes group.
 
 ## Consequences
 
