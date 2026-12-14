@@ -272,6 +272,8 @@ schemas of its own.
 
 ## Links
 
+- [ADR#8687490511](../8687490511/README.md) proposes reserving `api` for
+  Protobuf service contracts and explains how to identify the area.
 - [ADR#0184938998](../0184938998/README.md): Domain Names and DNS-Rooted
   Identifiers Across Products
 - [ADR#1394819661](../1394819661/README.md): Resource Is the Generic
