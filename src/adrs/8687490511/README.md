@@ -84,16 +84,38 @@ The file `proto/trogon<lib>/api/loans/v1/loan_service.proto` imports
 `RenewLoanResponse` has type `trogon<lib>.loans.v1.Loan`. The reminder
 job imports only the domain file.
 
+### Shared definitions
+
+`<root>` identifies a product or tool. Only
+[trogon-proto](https://github.com/TrogonStack/trogon-proto) publishes
+packages under the shared root `trogon.*`, such as `trogon.uuid.v1`.
+Products **MUST NOT** define packages under that root. Even if the
+service and reminder job share `Loan` through a library, it still
+belongs to `trogon<lib>.loans.v1`.
+
+Under [ADR#6874603764](../6874603764/README.md), a shared definition
+**MUST** be product-independent and either reusable across products or
+part of a platform-wide decision. Authors **MUST** reuse equivalent
+Protobuf well-known types and Google API definitions. For example,
+import `google/api/annotations.proto` to use `google.api.http`.
+
+In a hypothetical `trogon.api.v1alpha1` package, `api` would name a
+shared area. Such a package would need its own shared definitions
+beyond those available in `google.api`. This decision creates no such
+package.
+
 ### Check dependencies
 
 Service packages **MAY** import domain packages. Domain packages
 **MUST NOT** depend on service packages, directly or transitively.
 
 Repositories **MUST** check resolved Protobuf imports in CI. The check
-**MUST** treat a package as a service package if it sits under
-`<root>.api` or any file in that package declares a `service`. This
-covers published services that predate the naming convention, even
-when the imported file contains only their messages.
+**MUST** treat a package as a service package if either condition holds.
+
+- The package starts with a product or tool root followed by `.api.`.
+  This naming rule excludes the shared `trogon.` root and `google.api`.
+- Any file in the package declares a `service`. This covers older
+  contracts even when the imported file contains only messages.
 
 The check accepts the import from `loan_service.proto` to `loan.proto`.
 It rejects a path from a domain file through a shared file to
