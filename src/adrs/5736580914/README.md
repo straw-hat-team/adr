@@ -36,12 +36,27 @@ it needs to know what happened and which fields it carries. A registered
 event gives it a stable name and typed fields. An operator can then turn on
 the detail for an investigation without changing the code.
 
+Weaver's Rust templates already accepted caller-supplied providers in
+v0.5.0. One dependency remained even when a library never configured an
+exporter. The [entity template](https://github.com/TrogonStack/trogonstack-weaver-packages/blob/a21e283b526eb6e42557b1ba7a0d6c198ded833f/templates/code/rust/entities.rs.j2#L73-L84)
+generated a conversion to `opentelemetry_sdk::Resource`. Any crate compiling
+those entities needed the SDK, even if it never called the conversion.
+
 ## Resolution
 
-Use the [shared Weaver Rust templates](https://github.com/TrogonStack/trogonstack-weaver-packages/tree/main/templates/code/rust)
-to call the OpenTelemetry API directly for the signals we define. The same
-rule applies inside a library, inside a service and at a process boundary.
-The application owns the SDK.
+**Instrumented libraries depend on the OpenTelemetry API. The application
+owns the SDK and passes each library the instruments it needs.**
+
+The `opentelemetry` crate defines the API for recording spans, metrics and
+logs. Services and libraries call it through the same typed interfaces from
+the [shared Weaver Rust templates](https://github.com/TrogonStack/trogonstack-weaver-packages/tree/main/templates/code/rust).
+The `opentelemetry_sdk` crate implements that API. The application configures
+its providers and connects them to exporters.
+
+For example, at startup a server creates an SDK tracer provider, builds the
+store's generated tracer from that provider and passes it to `Store::new`.
+When the store starts a span, the server's SDK processes it. The store
+compiles against the API and can also run with a no-op tracer.
 
 ### Recording an operation
 
@@ -77,19 +92,22 @@ place. No flag, build profile or time limit can waive it.
 - An instrumented library **MUST** accept the generated handles or instruments
   it needs at construction. It **MUST** work with no-op handles when its caller
   has no SDK. Code that emits no telemetry needs no telemetry dependency.
-- Generated code and context helpers may depend on the `opentelemetry` API.
-  Libraries **MUST NOT** require `opentelemetry_sdk` or exporters at runtime,
-  install a subscriber or look up providers in process globals. Tests may
-  inject SDK providers with in-memory exporters.
+- Libraries **MUST** keep `opentelemetry_sdk` and exporters out of their
+  normal dependency graph, including generated code. Tests may use the SDK
+  as a development dependency. Libraries **MUST NOT** install a subscriber
+  or look up providers in process globals.
 - Keep instrumentation local to the operation. A library can bundle generated
   instruments behind its own methods so its business methods need no SDK types.
 
 ### Application responsibilities
 
 - At startup the application **MUST** configure the resource, providers,
-  propagation, sampling and exporters once. It builds and injects the handles.
-  It may share that setup through a runtime crate. The application owns
-  flushing and shutdown within its termination deadline.
+  propagation, sampling and exporters once. It **MUST** construct the
+  generated handles and pass each library the ones it needs. It may share
+  that setup through a runtime crate. The application owns flushing and
+  shutdown within its termination deadline.
+- Generated entities supply typed attributes. The application combines
+  them with the registry schema URL to [build the SDK resource](./references/setup.md#connect-the-application).
 - Services **MUST** follow [the OTLP and serving rules](../1008684393/README.md#telemetry).
   Isolate any bridge needed for dependency output in the application.
   Each operation **MUST** have one owner during migration.

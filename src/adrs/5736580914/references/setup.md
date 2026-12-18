@@ -27,16 +27,27 @@ and the libraries it calls. The examples use the Rust fixtures in the
 
 ## Connect the application
 
-Build the resource and providers once. Use `Resource::builder()` to include
-the default detectors for `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`.
-For a generated entity, move the attributes into the application's resource
-builder. This replaces `Resource::from(entity)` in older generated code.
+Keep `opentelemetry` in the generated module's normal dependencies. Put
+`opentelemetry_sdk` and the OTLP exporter in the application's normal
+dependencies. Moving the SDK to `[dev-dependencies]` in a library lets its
+tests use in-memory exporters. A deployed service still needs the SDK.
+
+### Build the resource at startup
+
+When upgrading older generated code, replace `Resource::from(entity)` or
+`entity.into()` in the application. The entity now supplies attributes
+through `into_attributes()`. Use `builder_empty()` to preserve the old
+conversion's behavior without implicit resource detectors.
 
 ```rust
-let resource = opentelemetry_sdk::Resource::builder()
+let resource = opentelemetry_sdk::Resource::builder_empty()
     .with_schema_url(entity.into_attributes(), semconv::SCHEMA_URL)
     .build();
 ```
+
+For a service that reads `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`,
+use `Resource::builder()` to include the default detectors. Give the
+providers the same resource.
 
 Configure the OTLP exporters from the standard `OTEL_*` environment variables
 and send all signals to the [Collector](../../1008684393/README.md#telemetry).
@@ -44,37 +55,49 @@ Check which settings the pinned SDK reads. In Rust 0.33 the application
 handles `OTEL_SDK_DISABLED`, `OTEL_PROPAGATORS` and the signal exporter
 selectors. Keep propagation working when export is disabled.
 
-Build the generated handles from the matching providers. For example, a store
-can accept a generated meter and construct its counters once. A component
-that also traces operations and emits events can take a tracer and logger.
-The constructors accept providers through OpenTelemetry API traits. Read
+### Pass the generated handles into the library
+
+In the **library**, accept the generated handle in the constructor. For
+example, a store that only traces operations needs a tracer. The type
+parameter `T` uses the OpenTelemetry API trait so the store can accept
+either an SDK tracer or a no-op tracer.
+
+```rust
+pub struct Store<T: opentelemetry::trace::Tracer> {
+    tracer: semconv::tracer::Tracer<T>,
+}
+
+impl<T: opentelemetry::trace::Tracer> Store<T> {
+    pub fn new(tracer: semconv::tracer::Tracer<T>) -> Self {
+        Self { tracer }
+    }
+}
+```
+
+In the **application**, use the same generated module as the library.
+Build the tracer from the application's configured SDK tracer provider
+(`traces`) and pass it into the store.
+
+```rust
+let tracer = semconv::tracer::Tracer::new(&traces, Default::default());
+let store = Store::new(tracer);
+```
+
+The store passes `&self.tracer` to its generated span starters. Methods
+that put the span in a context require `T::Span: Send + Sync + 'static`.
+A caller without an SDK can use `Store::new(semconv::tracer::Tracer::default())`.
+The store runs the same code in both cases.
+
+For components that record metrics or logs, construct the corresponding
+handles from the application's meter and logger providers. Read
 `minimum_severity` from application configuration as an OpenTelemetry
 `Severity`, for example `Severity::Info`.
 
 ```rust
 let meter = semconv::meter::Meter::new(&meters, Default::default());
-let tracer = semconv::tracer::Tracer::new(&traces, Default::default());
 let logger = semconv::logger::Logger::new(&logs, Default::default())
     .with_minimum_severity(minimum_severity);
 ```
-
-For a program without an SDK, use the handles' no-op defaults. The generated
-tracer and logger keep their concrete types. A field written as
-`semconv::tracer::Tracer` selects the no-op tracer. To accept either provider,
-make the component generic over the OpenTelemetry API type.
-
-```rust
-struct Store<T: opentelemetry::trace::Tracer> {
-    tracer: semconv::tracer::Tracer<T>,
-}
-
-let instrumented = Store { tracer };
-let disabled = Store { tracer: semconv::tracer::Tracer::default() };
-```
-
-Methods that put the span in a context require `T::Span: Send + Sync + 'static`.
-Choose the handles when constructing the component. Its business methods use
-the same generated calls in either case.
 
 ## Enable a diagnostic
 

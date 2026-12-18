@@ -40,8 +40,10 @@ Look under `templates/code/rust/tests/` for the checks.
   generated debug event requires a typed invoice ID. Compilation fails.
 - `events/test.rs` checks that a filtered event never reaches the provider
   and that the provider can still reject events above the threshold.
-- `entities/test.rs` builds an SDK resource in the application from generated
-  attributes and the schema URL. The generated crate compiles without the SDK.
+- `entities/test.rs` acts as the application. It builds an SDK resource from
+  generated attributes and the schema URL. The harness first runs
+  `cargo check --lib` with the SDK only in `[dev-dependencies]`. That check
+  would fail if a generated entity still referenced the SDK.
 - `metrics/test.rs` checks exported names, units, values and typed attributes.
 
 ## Check a consuming library
@@ -62,6 +64,15 @@ Reject `opentelemetry_sdk` and exporter crates anywhere in the library's
 normal dependency graph. Inspect the graph of the library separately from
 the application, where those dependencies are expected. Allow the
 `opentelemetry` API and development dependencies used by in-memory tests.
+
+Check the [application setup](./setup.md#pass-the-generated-handles-into-the-library)
+separately. A library can compile against the API while its caller
+accidentally supplies a no-op handle. In an integration test, construct
+the library with the application's generated tracer and an SDK provider
+backed by an in-memory exporter. Run a known operation and check for its
+span. Repeat with a no-op tracer and check for the same business result
+without another exported span.
+
 Check first-party call sites for handwritten spans, instruments, log records
 and diagnostic macros, including calls behind debug flags. A crate dependency
 check alone cannot tell which functions a caller used. A dependency may
