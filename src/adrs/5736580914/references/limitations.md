@@ -39,22 +39,21 @@ No fix that needs a breaking `tracing` change should be planned on.
 
 ### Explicit timestamps
 
-A span starts when it is created and ends at its last exit; neither can be
-set. Spans replayed from recorded data, imported, or backfilled cannot be
-expressed.
+The bridge records creation time as the start and the last exit as the end.
+For a span that was never entered it uses the close time as the end. Callers
+cannot supply timestamps when replaying recorded spans.
 
 - **Handle with:** telemetry crate, with `SpanBuilder::with_start_time` and
   `Span::end_with_timestamp`.
-- **Evidence:** no upstream request found; derived from the
-  `tracing-opentelemetry` layer source.
+- **Evidence:** `on_new_span`, `on_exit` and `on_close` in the
+  [bridge layer](https://docs.rs/crate/tracing-opentelemetry/0.34.0/source/src/layer.rs).
 
 ### Parent after creation
 
-`set_parent` returns `SetParentError::AlreadyStarted` once the span has been
-entered, and `#[instrument]` enters automatically. An incoming trace context
-cannot be attached to an `#[instrument]` span, so the trace breaks at the
-service boundary. The maintainer's stance is that the parent belongs at
-creation.
+`set_parent` returns `SetParentError::AlreadyStarted` once the bridge has
+started the OpenTelemetry span. With context activation enabled,
+`#[instrument]` enters the span before the function body runs. Calling
+`set_parent` inside that body is too late.
 
 - **Handle with:** telemetry crate. Boundary middleware creates edge spans
   with the remote parent set at creation.
@@ -66,13 +65,14 @@ creation.
 
 ### Span kind and dynamic names
 
-`otel.kind` and `otel.name` only apply when set at creation; recording them
-later is silently dropped, and the default kind is internal. Edge spans export
-as internal, and route-based names such as `GET /users/{id}` are lost when
-they are known only after routing.
+The bridge accepts `otel.kind` and `otel.name` while it still holds a span
+builder. Once the OpenTelemetry span starts, the bridge ignores updates to
+those fields. This matters when routing only discovers a name such as
+`GET /users/{id}` after entering the span.
 
-- **Handle with:** telemetry crate for edge spans. Elsewhere, declare
-  `otel.name` at creation.
+- **Handle with:** telemetry crate for edge spans. Set the kind at creation
+  and use `Span::update_name` when the route becomes available. For internal
+  spans set `otel.name` at creation.
 - **Evidence:**
   [tracing-opentelemetry#240](https://github.com/tokio-rs/tracing-opentelemetry/issues/240)
   (open),
@@ -86,14 +86,16 @@ open).
 
 ### Links
 
-Links are added after the span starts, so the sampler never sees them.
-`follows_from` becomes a link only while both spans are alive, and panicked
-on multithreaded runtimes before `tracing-opentelemetry` 0.32.1. Batch and fan-in consumers, where links
-are the model, get sampling decisions that ignore them.
+The sampler sees links supplied before the OpenTelemetry span starts.
+The bridge can still add links later, but they cannot change the sampling
+decision. `follows_from` needs both spans to be alive and could panic on
+multithreaded runtimes before `tracing-opentelemetry` 0.32.1.
 
-- **Handle with:** telemetry crate for consumer spans. `add_link` is
-  acceptable on internal spans.
+- **Handle with:** telemetry crate. For batch and fan-in consumers, pass the
+  message contexts as links with `SpanBuilder::with_links` before starting
+  the consumer span.
 - **Evidence:**
+  [bridge link handling](https://docs.rs/crate/tracing-opentelemetry/0.34.0/source/src/span_ext.rs),
   [tracing-opentelemetry#183](https://github.com/tokio-rs/tracing-opentelemetry/issues/183)
   (open).
 
@@ -103,11 +105,12 @@ are the model, get sampling decisions that ignore them.
 `exception.stacktrace` are missing. Backends that key error views on
 `exception.type`, such as Datadog, show broken errors.
 
-- **Handle with:** tracing, by recording `error = &err as &dyn Error` on an
-  event; or the telemetry crate, with `record_error` on the span's context.
-  Both are partial: they record the error message and its source chain, not a
-  call-site stacktrace, and neither sets `exception.type`. Record the type
-  explicitly as its own attribute.
+- **Handle with:** tracing. Record `error = &err as &dyn Error` on an event
+  to capture the message and source chain. The chain describes nested errors,
+  not the call stack. The OpenTelemetry API's default
+  [`Span::record_error`](https://docs.rs/crate/opentelemetry/0.33.1/source/src/trace/span.rs)
+  records only `exception.message`. Supply `exception.type` explicitly on
+  the event when needed.
 - **Evidence:**
   [tracing-opentelemetry#242](https://github.com/tokio-rs/tracing-opentelemetry/issues/242),
   [tracing#3560](https://github.com/tokio-rs/tracing/issues/3560),
@@ -115,15 +118,18 @@ are the model, get sampling decisions that ignore them.
 
 ### Attribute value types
 
-`u64`, `i128` and `u128` fields fall back to `Debug` and export as strings,
-which breaks numeric queries on them. `tracing` fields cannot carry arrays.
+The span layer formats `u64`, `i128` and `u128` fields as strings, which
+breaks numeric queries. The log appender preserves these integers when they
+fit in `i64` and stringifies larger values. `tracing` fields cannot carry
+typed arrays through the bridge.
 
 - **Handle with:** tracing, by converting to `i64` with `i64::try_from` before
   recording, and recording a string or omitting the field when the value is out
   of range; an `as` cast silently changes it. Arrays go
   through the telemetry crate with `set_attribute` and `Value::Array`.
-- **Evidence:** derived from the `tracing-opentelemetry` layer source, which
-  has no `record_u64`.
+- **Evidence:** the [span layer](https://docs.rs/crate/tracing-opentelemetry/0.34.0/source/src/layer.rs)
+  and [log appender](https://docs.rs/crate/opentelemetry-appender-tracing/0.33.1/source/src/layer.rs)
+  implement different field visitors.
 
 ### Field names known only at runtime
 
@@ -138,10 +144,11 @@ recorded later.
 
 ### Span events
 
-Events inside a span become span events, and the span layer drops events
-outside any span. The bridge imposes no cap, but the OpenTelemetry SDK limits
-a span to 128 events by default (configurable) and drops the rest, so
-long-lived spans lose events and still hold them in memory until the limit.
+The span layer attaches events to a visible `tracing` span. With only an
+OpenTelemetry edge span active, the log appender can correlate a log with
+the edge span but the span layer has no `tracing` span to receive the event.
+The OpenTelemetry SDK keeps up to 128 events per span by default and drops
+the rest. Long-lived spans can reach that limit before important events occur.
 OpenTelemetry is also moving from span events to log-based events.
 
 - **Handle with:** tracing. Keep spans short and filter long-lived connection
@@ -151,12 +158,14 @@ OpenTelemetry is also moving from span events to log-based events.
 
 ### Span lifetime
 
-A span ends only when its last handle is dropped, and `spawn_blocking` and
-new threads do not inherit the current span. The result is wrong durations,
-spans that never end, and orphaned children.
+The bridge submits the span for export when the last handle is dropped.
+Keeping a handle alive delays export even if the last exit has already set
+the end timestamp. Neither `spawn_blocking` nor a new thread automatically
+inherits the caller's span.
 
-- **Handle with:** tracing, using `.instrument()`, `.in_current_span()`, and
-  `Span::current()` with `in_scope` in blocking closures.
+- **Handle with:** drop handles when the work finishes and
+  [propagate the active context](./setup.md#tasks-and-threads) into tasks
+  and blocking closures.
 - **Evidence:**
   [tracing-opentelemetry#127](https://github.com/tokio-rs/tracing-opentelemetry/issues/127)
   (closed, not planned).
@@ -257,8 +266,10 @@ Every error field becomes `exception.message`, losing the field name, with no
 
 ### Span attributes on logs
 
-Attributes of enclosing spans are copied to log records only with the
-`experimental_span_attributes` feature, and duplicate keys are not resolved.
+Copying attributes from enclosing `tracing` spans to logs requires both the
+`experimental_span_attributes` feature and a call to
+`with_tracing_span_attributes` on the appender builder. Duplicate keys are
+not resolved.
 
 - **Handle with:** tracing, putting the needed attributes on the event, or
   joining on trace ID in the backend.
@@ -268,7 +279,7 @@ Attributes of enclosing spans are copied to log records only with the
 
 ### Log scope
 
-The log record's scope is the event `target`, which must be a literal.
+The OTLP exporter uses the event `target` as the log's scope name.
 
 - **Handle with:** tracing, one static `target:` per module.
 - **Evidence:**

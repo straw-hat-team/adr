@@ -2,8 +2,8 @@
 
 How the telemetry crate from
 [ADR#5736580914](../README.md#the-telemetry-crate) is built, and the
-configuration that enforces the boundary. Checked against
-`opentelemetry-rust` main and `tracing-opentelemetry` 0.34.0 on 2026-10-22.
+configuration that enforces the boundary. This guide uses the
+[versions listed in tracing limitations](./limitations.md#versions).
 
 ## Startup
 
@@ -23,9 +23,10 @@ else, and returns a guard that `main` holds until exit.
   and wasmCloud
   ([otel.rs](https://github.com/wasmCloud/wasmCloud/blob/main/crates/wash-runtime/src/observability/otel.rs))
   implement them the same way.
-- Install the W3C Trace Context propagator with
-  `global::set_text_map_propagator`, even when export is disabled, so context
-  still passes through the service.
+- Install a [`TextMapCompositePropagator`](https://docs.rs/crate/opentelemetry/0.33.1/source/src/propagation/composite.rs)
+  with `global::set_text_map_propagator`. Combine `TraceContextPropagator`
+  for `traceparent` and `tracestate` with `BaggagePropagator` for `baggage`.
+  Keep propagation active when export is disabled.
 - Register `global::set_meter_provider` so the metric instruments resolve.
 
 The subscriber stacks the layers on one registry, each with its own filter:
@@ -44,49 +45,81 @@ gRPC traffic from being exported in turn
 
 ## Shutdown
 
-The guard calls `force_flush` and then `shutdown` on the tracer, logger and
-meter providers when it is dropped. Run the flush under a timeout shorter than
-the pod's termination grace period, so a Collector that is down cannot hold
-the process past it. A `panic = "abort"` profile skips `Drop`, so a program
-built that way flushes from a panic hook instead.
+After draining requests, explicitly shut down the tracer, logger and meter
+providers while the runtime is still available. Give the whole operation a
+deadline shorter than the remaining termination grace period. Run blocking
+provider calls on a separate thread and wait for completion only until that
+deadline. In 0.33.1 the
+[meter provider](https://docs.rs/crate/opentelemetry_sdk/0.33.1/source/src/metrics/meter_provider.rs)
+ignores the timeout passed to `shutdown_with_timeout`. A synchronous
+`force_flush` can also block before shutdown begins.
+
+Use the guard's `Drop` only as a fallback. An abort skips destructors, and a
+panic hook that waits on the exporter can deadlock if the exporter panicked.
 
 ## Boundaries
 
-- **HTTP:** server middleware extracts `traceparent` and creates a server
-  span; client middleware creates a client span and injects `traceparent`.
-- **gRPC:** the same, as a tower layer on the server and on the channel.
-- **NATS:** a consumer span from the message headers on receive; a producer
-  span with `traceparent` written to the headers on publish.
-- **Async tasks:** `tokio::spawn(fut.in_current_span())`.
-- **Threads:** `let span = Span::current();`, then `span.in_scope(...)`
-  inside the closure.
+Install middleware on HTTP requests, gRPC calls and NATS messages. Skip
+operational routes under `/-/` and `grpc.health.v1` before creating spans,
+as required by [ADR#1008684393](../../1008684393/README.md#telemetry).
+
+1. On receipt, use `extract_with_context(&Context::new(), carrier)`. An
+   absent or malformed `traceparent` then starts a fresh trace instead of
+   inheriting an unrelated span on the worker thread.
+1. Start the server or single-message consumer span with the extracted
+   context as its parent. Use `parent.with_span(span)` to retain baggage.
+   Run the handler with `FutureExt::with_context` so its context is active
+   on every poll. For batch consumers, supply the
+   [message links](./limitations.md#links) before sampling.
+1. On send, start a client or producer span under the active context. Use
+   `inject_context` with that outgoing span's context so the next service
+   sees the outgoing span ID in `traceparent`. Propagate `tracestate` and
+   permitted baggage with it. Keep the outgoing context current during I/O.
 
 `tower-http`'s `TraceLayer` builds a `tracing` span but does not extract or
-inject context, so on its own it starts a new trace on every request.
-`async-nats` has no built-in propagation; the telemetry crate implements the
-OpenTelemetry `Injector` and `Extractor` over the message headers, following
+inject context. Use a tower layer on the gRPC server and channel to handle
+metadata. For `async-nats`, implement the OpenTelemetry `Injector` and
+`Extractor` over the message headers, following
 the W3C `traceparent` header NATS uses for message tracing
 ([NATS ADR-41](https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-41.md)).
 
-The middleware creates the edge span with the OpenTelemetry Tracing API and
-runs the handler inside it with `FutureExt::with_context`. A `tracing` span
-created with no `tracing` parent takes the current OpenTelemetry `Context` as
-its parent, so the handler's `#[instrument]` spans and events nest under the
-edge span without further work.
+### Tasks and threads
+
+Keep the bridge's default `with_context_activation(true)`. A handler's
+`#[instrument]` span then inherits the edge context. Inside that span use
+`tokio::spawn(fut.in_current_span())` for a task, or capture
+`tracing::Span::current()` and call `span.in_scope(...)` on a worker thread.
+
+When the only active span comes from the OpenTelemetry API, there is no
+`tracing` span for `.in_current_span()` to capture. Expose a wrapper in the
+telemetry crate that calls `fut.with_current_context()` before spawning.
+For blocking work, capture `Context::current()` before dispatch and attach
+it inside the closure for the duration of the work.
 
 ## Tests
 
-Install the subscriber with `tracing::subscriber::set_default` scoped to the
-test, export to `InMemorySpanExporter` from `opentelemetry_sdk` (feature
-`testing`), and assert on the exported spans.
+Use `InMemorySpanExporter` and `InMemoryLogExporter` from
+`opentelemetry_sdk` with the `testing` feature. Scope the subscriber to the
+test future with `.with_subscriber(...)` and pass it to spawned tasks with
+`.with_current_subscriber()`. A thread-local default alone misses work that
+moves to another runtime thread. Close the spans and flush before asserting.
+
+- Send a sampled request with trace state and baggage. Check the parent IDs
+  from the remote span through the server, handler and client spans. Extract
+  the outbound headers and compare the trace ID, client span ID, trace state
+  and baggage with the expected values.
+- Spawn work before and inside the handler's first `tracing` span. Check that
+  each log carries the trace ID and the span ID active at its spawn point.
+- Repeat with missing and malformed trace headers under an unrelated ambient
+  span. Check that neither request inherits that span or the previous
+  request's baggage.
 
 ## Enforcement
 
-`cargo-deny` rejects any workspace crate other than the telemetry crate that
-depends on an OpenTelemetry crate. The OpenTelemetry crates that depend on each
-other are listed as wrappers too, otherwise their own edges fail the check.
-Verified with `cargo-deny` 0.20.2 on a workspace using the versions in
-[tracing limitations](./limitations.md#versions):
+Run `cargo deny check bans` in CI to reject direct dependencies on the
+listed crates outside the allowed wrappers. This example covers the
+[documented versions](./limitations.md#versions) with the default OTLP HTTP
+exporter. Replace `telemetry` with the name of the workspace's telemetry crate.
 
 ```toml
 # deny.toml
@@ -103,26 +136,27 @@ deny = [
   ] },
   { crate = "opentelemetry_sdk", wrappers = ["telemetry", "opentelemetry-otlp", "opentelemetry-proto"] },
   { crate = "tracing-opentelemetry", wrappers = ["telemetry"] },
-  { crate = "opentelemetry-http", wrappers = ["telemetry"] },
+  { crate = "opentelemetry-http", wrappers = ["telemetry", "opentelemetry-otlp"] },
   { crate = "opentelemetry-otlp", wrappers = ["telemetry"] },
   { crate = "opentelemetry-proto", wrappers = ["telemetry", "opentelemetry-otlp"] },
   { crate = "opentelemetry-appender-tracing", wrappers = ["telemetry"] },
 ]
 ```
 
-The wrapper crates need their own entries, because `wrappers` only allows a
-listed crate to depend on a banned one; it does not ban the wrapper itself.
-Replace `telemetry` with the telemetry crate's name. Third-party middleware
-that depends on `opentelemetry` has to be added to the first entry's
-`wrappers` when the telemetry crate adopts it.
+Each `wrappers` list names the allowed direct dependents of one crate. For
+example, `opentelemetry-otlp` needs `opentelemetry-http` for HTTP export and
+has its own ban so application crates cannot use the exporter directly.
+Review the graph when adding crates or changing features. If you enable
+`jaeger_remote_sampler`, add `opentelemetry_sdk` to the wrappers for
+`opentelemetry-http`. Give new OpenTelemetry crates their own bans.
 
-Clippy covers what `cargo-deny` cannot see inside a crate. Clippy has no lint
-for span guards held across `.await`; `await-holding-invalid-types` fills the
-gap:
+Configure Clippy to flag diagnostic macros and span guards held across
+`.await`.
 
 ```toml
 # clippy.toml
 disallowed-macros = [
+  { path = "log::log", reason = "use tracing" },
   { path = "log::trace", reason = "use tracing" },
   { path = "log::debug", reason = "use tracing" },
   { path = "log::info", reason = "use tracing" },
@@ -133,13 +167,12 @@ disallowed-macros = [
   { path = "std::dbg", reason = "use tracing" },
 ]
 await-holding-invalid-types = [
-  { path = "tracing::span::Entered", reason = "use .instrument() or in_scope across .await" },
-  { path = "tracing::span::EnteredSpan", reason = "use .instrument() or in_scope across .await" },
+  { path = "tracing::span::Entered", reason = "use .instrument() for futures or in_scope for synchronous work" },
+  { path = "tracing::span::EnteredSpan", reason = "use .instrument() for futures or in_scope for synchronous work" },
 ]
 ```
 
-Clippy leaves `disallowed_macros` allowed by default, so set the lint levels in
-the workspace:
+Set the lint levels in the workspace root so violations fail CI.
 
 ```toml
 # Cargo.toml
@@ -148,6 +181,15 @@ disallowed_macros = "deny"
 await_holding_invalid_type = "deny"
 ```
 
-A command line tool that writes its output to stdout allows `println!` in the
-module that renders that output, with
-`#![allow(clippy::disallowed_macros)]` scoped to that module.
+Opt each package into the workspace lints in its own manifest, including
+the root package if there is one.
+
+```toml
+# Member Cargo.toml
+[lints]
+workspace = true
+```
+
+Run `cargo clippy --workspace --all-targets` in CI. If a command line tool
+uses `println!` for its output, scope `#[allow(clippy::disallowed_macros)]`
+to the function that renders that output.
