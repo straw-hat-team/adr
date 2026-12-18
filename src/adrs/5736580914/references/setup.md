@@ -12,8 +12,8 @@ and the libraries it calls. The examples use the Rust fixtures in the
    optional attributes that influence sampling as sampling-relevant.
 1. Pin Weaver, the registry dependencies and the shared templates and policies.
    Check the registry and generate the `code/rust` target into a dedicated
-   module. Use a package revision with `SpanStart`, `in_scope`,
-   `with_minimum_severity` and `into_attributes`.
+   module. Use a package revision that requires explicit providers and
+   includes `SpanStart`, `in_scope`, `with_minimum_severity` and `into_attributes`.
    [Verify the output](./limitations.md#run-the-consumer-tests)
    before upgrading a pin.
 1. Set the instrumentation name and version for the code that records the
@@ -79,50 +79,93 @@ Build the tracer from the application's configured SDK tracer provider
 (`traces`) and pass it into the store.
 
 ```rust
-let tracer = semconv::tracer::Tracer::new(&traces, Default::default());
+use semconv::{options::InstrumentationOptions, tracer::Tracer};
+
+let tracer = Tracer::new(&traces, InstrumentationOptions::default());
 let store = Store::new(tracer);
 ```
 
 The store passes `&self.tracer` to its generated span starters. Methods
 that put the span in a context require `T::Span: Send + Sync + 'static`.
-A caller without an SDK can use `Store::new(semconv::tracer::Tracer::default())`.
-The store runs the same code in both cases.
+`InstrumentationOptions::default()` supplies empty scope attributes. It
+never selects a provider.
 
-For components that record metrics or logs, construct the corresponding
-handles from the application's meter and logger providers. Read
-`minimum_severity` from application configuration as an OpenTelemetry
-`Severity`, for example `Severity::Info`.
+For a test that disables recording, pass a tracer built with the API's
+no-op provider to the same constructor.
 
 ```rust
-let meter = semconv::meter::Meter::new(&meters, Default::default());
-let logger = semconv::logger::Logger::new(&logs, Default::default())
-    .with_minimum_severity(minimum_severity);
+let traces = opentelemetry::trace::noop::NoopTracerProvider::new();
+let tracer = Tracer::new(&traces, InstrumentationOptions::default());
+let store = Store::new(tracer);
 ```
+
+When upgrading, replace `Tracer::default()`, `Meter::default()` and
+`Logger::default()` at the application boundary. Start spans through
+their generated starters and build metric instruments from the injected
+meter. Pass an observation callback for observable instruments.
 
 ## Enable a diagnostic
 
 Describe the occurrence in the registry, even if you only need the log
 during an investigation. For example, the `params` fixture defines
 `acme.billing.invoice.delivery_delayed` with a required invoice ID.
-Generate the emitter and call it where the delay is detected.
+Generate the emitter.
+
+In the **application**, read the minimum severity from configuration at
+startup. Here `config.minimum_severity` is an OpenTelemetry `Severity`.
+Build the logger and the invoice amount instrument from the application's
+providers and give both to the billing library.
+
+```rust
+use semconv::{
+    logger::Logger, meter::Meter, metric::BillingInvoiceAmount, options::InstrumentationOptions,
+};
+
+let logger = Logger::new(&logs, InstrumentationOptions::default())
+    .with_minimum_severity(config.minimum_severity);
+let meter = Meter::new(&meters, InstrumentationOptions::default());
+let billing = Billing::new(logger, BillingInvoiceAmount::new(&meter));
+```
+
+In the **library**, report the delay at `Debug` using the injected logger.
+The event's severity describes the occurrence. The application's minimum
+determines whether the logger considers it for recording.
 
 ```rust
 use opentelemetry::{logs::Severity, Context};
-use semconv::{attribute::BillingInvoiceId, event};
+use semconv::{attribute::BillingInvoiceId, event, logger::Logger, metric::BillingInvoiceAmount};
 
-event::emit_billing_invoice_delivery_delayed(
-    &Context::current(),
-    &logger,
-    BillingInvoiceId::from("invoice-1"),
-    [event::BillingInvoiceDeliveryDelayedOption::Severity(Severity::Debug)],
-);
+pub struct Billing<L: opentelemetry::logs::Logger> {
+    logger: Logger<L>,
+    amount: BillingInvoiceAmount,
+}
+
+impl<L: opentelemetry::logs::Logger> Billing<L> {
+    pub fn new(logger: Logger<L>, amount: BillingInvoiceAmount) -> Self {
+        Self { logger, amount }
+    }
+
+    fn record_amount(&self, invoice: BillingInvoiceId, amount: f64) {
+        self.amount.record(amount, invoice, []);
+    }
+
+    fn delivery_delayed(&self, invoice: BillingInvoiceId) {
+        event::emit_billing_invoice_delivery_delayed(
+            &Context::current(),
+            &self.logger,
+            invoice,
+            [event::BillingInvoiceDeliveryDelayedOption::Severity(Severity::Debug)],
+        );
+    }
+}
 ```
 
 The generated logger skips records below the configured minimum. For the
 rest it checks the provider's `event_enabled` with the severity and registered
-name before creating a record. Without an explicit minimum the logger passes
-all levels to the provider. The registry's `opt_in` annotation documents
-intent and does not install a runtime filter.
+name before creating a record. The application needs no custom processor
+for this threshold. Without an explicit minimum the logger passes all levels
+to the provider. The registry's `opt_in` annotation documents intent and
+does not install a runtime filter.
 
 With a minimum of `Info` the fixture records invoice issuance. Set the
 minimum to `Debug` when constructing the logger to also see the delay.

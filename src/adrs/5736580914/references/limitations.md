@@ -34,8 +34,12 @@ Look under `templates/code/rust/tests/` for the checks.
 - `params/tests/operation.rs` runs the same operation with different logger
   settings. At `Info` only the invoice issuance is recorded. At `Debug` the
   delivery delay is also recorded. Both events carry the invoice ID and
-  the active span's trace and span IDs across a task boundary. With no-op
-  handles the operation preserves its caller's context without recording.
+  the active span's trace and span IDs across a task boundary. Both
+  configurations record the same invoice amount. With explicit no-op
+  providers the operation preserves its caller's context without recording.
+- The `implicit_*` cases in `params/compile-fail/` and `metrics/compile-fail/`
+  check that calling `default()` on a logger, tracer, meter, span or metric
+  instrument fails to compile, including observable instruments.
 - `params/compile-fail/free_form_diagnostic.rs` passes a message where the
   generated debug event requires a typed invoice ID. Compilation fails.
 - `events/test.rs` checks that a filtered event never reaches the provider
@@ -66,12 +70,12 @@ the application, where those dependencies are expected. Allow the
 `opentelemetry` API and development dependencies used by in-memory tests.
 
 Check the [application setup](./setup.md#pass-the-generated-handles-into-the-library)
-separately. A library can compile against the API while its caller
-accidentally supplies a no-op handle. In an integration test, construct
+separately. Requiring a handle prevents omitting the dependency. A caller
+can still explicitly supply the wrong provider. In an integration test, construct
 the library with the application's generated tracer and an SDK provider
 backed by an in-memory exporter. Run a known operation and check for its
-span. Repeat with a no-op tracer and check for the same business result
-without another exported span.
+span. Repeat with an explicit no-op provider and check for the same business
+result without another exported span.
 
 Check first-party call sites for handwritten spans, instruments, log records
 and diagnostic macros, including calls behind debug flags. A crate dependency

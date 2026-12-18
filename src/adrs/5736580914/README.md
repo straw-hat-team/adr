@@ -37,8 +37,9 @@ event gives it a stable name and typed fields. An operator can then turn on
 the detail for an investigation without changing the code.
 
 Weaver's Rust templates already accepted caller-supplied providers in
-v0.5.0. One dependency remained even when a library never configured an
-exporter. The [entity template](https://github.com/TrogonStack/trogonstack-weaver-packages/blob/a21e283b526eb6e42557b1ba7a0d6c198ded833f/templates/code/rust/entities.rs.j2#L73-L84)
+v0.5.0. They also let a library call `Logger::default()` and silently
+discard every event, even when the application had configured an exporter.
+Separately, the [entity template](https://github.com/TrogonStack/trogonstack-weaver-packages/blob/a21e283b526eb6e42557b1ba7a0d6c198ded833f/templates/code/rust/entities.rs.j2#L73-L84)
 generated a conversion to `opentelemetry_sdk::Resource`. Any crate compiling
 those entities needed the SDK, even if it never called the conversion.
 
@@ -55,8 +56,9 @@ its providers and connects them to exporters.
 
 For example, at startup a server creates an SDK tracer provider, builds the
 store's generated tracer from that provider and passes it to `Store::new`.
-When the store starts a span, the server's SDK processes it. The store
-compiles against the API and can also run with a no-op tracer.
+When the store starts a span, the server's SDK processes it. A test that
+wants to disable recording passes a tracer built from an explicit no-op
+provider to the same constructor.
 
 ### Recording an operation
 
@@ -81,17 +83,21 @@ compiles against the API and can also run with a no-op tracer.
 
 ### Choosing which logs to emit
 
-The application configures the logger to select registered events by name
-and severity. For example, it can enable a debug event for delayed invoice
-delivery while investigating a backlog. The call always supplies the invoice
-ID required by the registry. Disabling the event leaves that contract in
-place. No flag, build profile or time limit can waive it.
+The library reports a delivery delay as a registered `Debug` event with
+the required invoice ID. The application reads its configured minimum
+severity at startup, sets it on the generated logger and passes that logger
+to the library. With a minimum of `Info`, the generated emitter skips the
+delay before creating a record. At `Debug`, it asks the OpenTelemetry
+logger whether the event is enabled. The same library call serves both
+configurations. No flag, build profile or time limit can waive the registry
+contract.
 
 ### Library responsibilities
 
-- An instrumented library **MUST** accept the generated handles or instruments
-  it needs at construction. It **MUST** work with no-op handles when its caller
-  has no SDK. Code that emits no telemetry needs no telemetry dependency.
+- An instrumented library **MUST** require the generated handles or instruments
+  it needs at construction and accept both SDK and no-op implementations.
+  It **MUST NOT** supply its own fallback, read logging configuration or choose
+  a minimum severity. Code that emits no telemetry needs no telemetry dependency.
 - Libraries **MUST** keep `opentelemetry_sdk` and exporters out of their
   normal dependency graph, including generated code. Tests may use the SDK
   as a development dependency. Libraries **MUST NOT** install a subscriber
@@ -106,6 +112,10 @@ place. No flag, build profile or time limit can waive it.
   generated handles and pass each library the ones it needs. It may share
   that setup through a runtime crate. The application owns flushing and
   shutdown within its termination deadline.
+- To disable recording, the caller **MUST** explicitly supply handles
+  built from OpenTelemetry no-op providers. Generated handles, spans and
+  metric instruments do not implement `Default`. Omitting a required
+  dependency is a compile error.
 - Generated entities supply typed attributes. The application combines
   them with the registry schema URL to [build the SDK resource](./references/setup.md#connect-the-application).
 - Services **MUST** follow [the OTLP and serving rules](../1008684393/README.md#telemetry).
