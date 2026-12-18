@@ -12,8 +12,9 @@ and the libraries it calls. The examples use the Rust fixtures in the
    optional attributes that influence sampling as sampling-relevant.
 1. Pin Weaver, the registry dependencies and the shared templates and policies.
    Check the registry and generate the `code/rust` target into a dedicated
-   module. Use a package revision that requires explicit providers and
-   includes `SpanStart`, `in_scope` and `into_attributes`.
+   module inside the crate that records the signals. Use a package revision
+   with crate-private signals, explicit providers, `SpanStart`, `in_scope`
+   and `into_attributes`.
    [Verify the output](./limitations.md#run-the-consumer-tests)
    before upgrading a pin.
 1. Set the instrumentation name and version for the code that records the
@@ -24,6 +25,29 @@ and the libraries it calls. The examples use the Rust fixtures in the
    toolchain with async closures (1.85 or later) and meet the minimum versions
    of the pinned dependencies. Keep the SDK and exporters in the application.
    An instrumented library can use the SDK as a development dependency.
+
+### Expose a signal to another crate
+
+Leave the export lists empty for internal instrumentation. A library can
+expose its generated `semconv` module for application setup. Its event
+emitters, span starters, metric instruments and their signal-specific
+types still have `pub(crate)` visibility. A Cargo package's binary and
+library are separate crates.
+
+If another crate owns a legitimate call site, add just that signal to
+the file passed to Weaver's `--params`. This example exports invoice
+issuance while keeping the delay diagnostic private.
+
+```yaml
+params:
+  public_events: [acme.billing.invoice.issued]
+```
+
+Use `public_spans` for span types and `public_metrics` for metric names.
+List full identifiers before stripping vendor prefixes. To share a
+refinement, list its own ID. Generation rejects wildcards and names absent
+from the generated registry. The enclosing module must also be public
+or the owner must re-export the selected API.
 
 ## Connect the application
 
@@ -109,33 +133,32 @@ meter. Pass an observation callback for observable instruments.
 Describe the occurrence in the registry, even if you only need the log
 during an investigation. For example, the `params` fixture defines
 `acme.billing.invoice.delivery_delayed` with a required invoice ID.
-Generate the emitter.
+Generate the module inside the billing library. Keep the fixture's
+`instrumentation_name: synthetic-billing` and `vendor_prefixes: [acme]`.
+Omit its `public_*` lists. The fixture needs those exports because its
+integration tests call the generated APIs from a separate crate.
 
-In the **application**, configure filtering when building the OpenTelemetry
-logger provider (`logs`). The Rust 0.33 SDK has no minimum severity setting
-on its provider builder. The [invoice fixture](https://github.com/TrogonStack/trogonstack-weaver-packages/blob/d0a7143da2c672a7662c462bd3bc966cacddbc47/templates/code/rust/tests/params/tests/operation.rs#L87-L150)
-shows how the application supplies a log processor with that policy.
-Applications can share this setup in their runtime crate.
-
-Build the typed handles from the configured providers and pass them to the
-billing library. Changing the threshold requires no change to this code.
+In the **application**, use the SDK's standard log exporter. Import the
+library's generated setup types and pass the handles to the library. The
+application needs no custom severity processor.
 
 ```rust
-use semconv::{
-    logger::Logger, meter::Meter, metric::BillingInvoiceAmount, options::InstrumentationOptions,
-};
+use billing::{semconv::{logger::Logger, meter::Meter, options::InstrumentationOptions}, Billing};
 
 let logger = Logger::new(&logs, InstrumentationOptions::default());
 let meter = Meter::new(&meters, InstrumentationOptions::default());
-let billing = Billing::new(logger, BillingInvoiceAmount::new(&meter));
+let billing = Billing::new(logger, &meter);
 ```
 
-In the **library**, report the delay at `Debug` using the injected logger.
-The event's severity describes the occurrence.
+In the **library**, build the private invoice instrument once and report
+the delay at `Debug`. Neither recording API appears in the constructor.
 
 ```rust
 use opentelemetry::{logs::Severity, Context};
-use semconv::{attribute::BillingInvoiceId, event, logger::Logger, metric::BillingInvoiceAmount};
+pub mod semconv;
+use semconv::{
+    attribute::BillingInvoiceId, event, logger::Logger, meter::Meter, metric::BillingInvoiceAmount,
+};
 
 pub struct Billing<L: opentelemetry::logs::Logger> {
     logger: Logger<L>,
@@ -143,8 +166,8 @@ pub struct Billing<L: opentelemetry::logs::Logger> {
 }
 
 impl<L: opentelemetry::logs::Logger> Billing<L> {
-    pub fn new(logger: Logger<L>, amount: BillingInvoiceAmount) -> Self {
-        Self { logger, amount }
+    pub fn new(logger: Logger<L>, meter: &Meter) -> Self {
+        Self { logger, amount: BillingInvoiceAmount::new(meter) }
     }
 
     fn record_amount(&self, invoice: BillingInvoiceId, amount: f64) {
@@ -162,22 +185,51 @@ impl<L: opentelemetry::logs::Logger> Billing<L> {
 }
 ```
 
-The generated emitter passes the event name and severity to OpenTelemetry's
-`event_enabled` before creating a record. The SDK can enable an event if any
-processor accepts it, then send the record to every processor. Each filtering
-processor must enforce its policy when it receives a record too. The registry's
-`opt_in` annotation documents intent and does not install a runtime filter.
-
-With a minimum of `Info` the fixture records invoice issuance. Set the
-processor's minimum to `Debug` to also see the delay.
-Restore the threshold when the investigation ends. Both configurations
-require the same typed invoice ID. Keep flags and environment lookups
-out of the operation itself.
+The generated emitter checks the injected logger's `event_enabled` before
+creating a record. The registry's `opt_in` annotation documents intent and
+sets no runtime filter.
 
 If you need logs from a dependency that uses `tracing`, restrict the
 appender to the dependency's targets and exclude the exporter's own
 transport to prevent feedback. Generated emitters send records directly
 to the injected logger.
+
+### Filter logs in the Collector
+
+Use a Collector distribution that includes the
+[filter processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/filterprocessor).
+The following fragment uses the syntax verified with Collector Contrib
+0.163.2. Add the processor to the existing logs pipeline ahead of batching.
+Keep the deployment's receiver and exporter names.
+
+```yaml
+processors:
+  filter/billing:
+    error_mode: propagate
+    log_conditions:
+      - >-
+        instrumentation_scope.name == "synthetic-billing"
+        and log.severity_number >= SEVERITY_NUMBER_TRACE
+        and log.severity_number < SEVERITY_NUMBER_INFO
+
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [filter/billing, batch]
+      exporters: [otlp/backend]
+```
+
+A match drops the record. Use the library's `instrumentation_name` for
+`instrumentation_scope.name`. This rule drops Trace and Debug records for
+the `synthetic-billing` instrumentation scope. It preserves unspecified
+severity and leaves other scopes alone. Change `SEVERITY_NUMBER_INFO` to
+`SEVERITY_NUMBER_DEBUG` and apply the Collector configuration to forward
+the delay event. Restore the original rule after the investigation.
+
+Both events leave the process in either configuration. Keep sensitive
+fields out of the records and account for the cost of sending them to the
+Collector. A downstream filter cannot prevent that work.
 
 ## Trace an operation
 

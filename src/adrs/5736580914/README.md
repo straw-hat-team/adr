@@ -46,7 +46,7 @@ those entities needed the SDK, even if it never called the conversion.
 ## Resolution
 
 **Instrumented libraries depend on the OpenTelemetry API. The application
-owns the SDK and passes each library the instruments it needs.**
+owns the SDK and passes each library the generated handles it needs.**
 
 The `opentelemetry` crate defines the API for recording spans, metrics and
 logs. Services and libraries call it through the same typed interfaces from
@@ -54,11 +54,12 @@ the [shared Weaver Rust templates](https://github.com/TrogonStack/trogonstack-we
 The `opentelemetry_sdk` crate implements that API. The application configures
 its providers and connects them to exporters.
 
-**Weaver wraps OpenTelemetry handles for type safety only.** A generated
-`Logger<L>` stores just the OpenTelemetry logger `L`. Rust's
-`#[repr(transparent)]` gives both types the same layout. The registry
-determines which calls and attributes compile. Passing a currency where
-an invoice ID is required fails to compile even though both wrap strings.
+**Weaver wraps OpenTelemetry handles for type safety only.** Passing a
+currency where an invoice ID is required fails to compile even though both
+wrap strings. Every generated struct and enum declares its representation.
+Wrappers use `#[repr(transparent)]` where one field carries the data. A
+`Logger<L>` stores just `L` with the same layout. Other types use
+`#[repr(Rust)]` to retain Rust's native layout.
 
 At startup a server creates an SDK tracer provider, builds the
 store's generated tracer from that provider and passes it to `Store::new`.
@@ -87,21 +88,33 @@ provider to the same constructor.
   operation runs. Carry that context into related tasks and across transport
   boundaries. A thread-local guard **MUST NOT** span an `.await`.
 
-### Choosing which logs to emit
+### Who can record a signal
+
+A library owns the meaning of its telemetry. Another crate calling its
+private invoice emitter could make a dashboard count an invoice that the
+library never issued. Generated recording APIs **MUST** default to
+`pub(crate)`. To share a specific signal, the owner explicitly
+[lists its registry identifier](./references/setup.md#expose-a-signal-to-another-crate).
+Exporting a base signal leaves its refinements private and vice versa.
+
+### Choosing which logs to forward
 
 The library reports a delivery delay as a registered `Debug` event with
-the required invoice ID. The application configures filtering on its
-OpenTelemetry provider at startup. The generated emitter asks the injected
-OpenTelemetry logger's `event_enabled` method whether to create a record.
-The wrapper stores no threshold and makes no filtering decision.
+the required invoice ID. The generated emitter respects OpenTelemetry's
+`event_enabled`. The application exports enabled records to the Collector
+using the standard SDK pipeline.
 
-An operator can lower the application's minimum from `Info` to `Debug`
-to see the delay. The library makes the same typed call in both cases.
-No flag, build profile or time limit can waive the registry contract.
+Configure routine severity filtering in the **OpenTelemetry Collector**.
+Operators can enable the delay event by changing the
+[logs pipeline](./references/setup.md#filter-logs-in-the-collector)
+without rebuilding or restarting the application. The Collector receives
+the record before deciding whether to forward it. This saves downstream
+ingestion and storage, while the application still pays to create and send
+the record. Sensitive data must be excluded at the source.
 
 ### Library responsibilities
 
-- An instrumented library **MUST** require the generated handles or instruments
+- An instrumented library **MUST** require the generated handles
   it needs at construction and accept both SDK and no-op implementations.
   It **MUST NOT** supply its own fallback, read logging configuration or choose
   a minimum severity. Code that emits no telemetry needs no telemetry dependency.
@@ -109,13 +122,13 @@ No flag, build profile or time limit can waive the registry contract.
   normal dependency graph, including generated code. Tests may use the SDK
   as a development dependency. Libraries **MUST NOT** install a subscriber
   or look up providers in process globals.
-- Keep instrumentation local to the operation. A library can bundle generated
-  instruments behind its own methods so its business methods need no SDK types.
+- Build private instruments from the injected meter inside the owning crate.
+  Keep the business API independent of SDK types.
 
 ### Application responsibilities
 
 - At startup the application **MUST** configure the resource, providers,
-  propagation, sampling, log filtering and exporters once. It **MUST** construct
+  propagation, sampling and exporters once. It **MUST** construct
   the generated handles and pass each library the ones it needs. It may share
   that setup through a runtime crate. The application owns flushing and
   shutdown within its termination deadline.

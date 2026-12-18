@@ -8,7 +8,7 @@ the generator and what still needs a service test.
 
 From the root of the [shared Weaver package](https://github.com/TrogonStack/trogonstack-weaver-packages),
 check out the revision used to generate the application. Use a revision
-containing the Rust `spans/tests/lifetime.rs` and `spans/tests/start.rs`
+containing the Rust `visibility_default`, `visibility` and `spans`
 fixtures and the `acme.billing.invoice.delivery_delayed` event in `params`.
 The older v0.5.0 package predates these fixtures.
 
@@ -18,12 +18,18 @@ mise run weaver:test:rust
 ```
 
 The template suite regenerates the fixtures and compares them with the
-expected output. The Rust harness builds that output in consumer crates,
-runs tests and Clippy, and checks the expected diagnostic for each invalid
-caller. Run both commands so a stale snapshot cannot hide a template change.
+expected output. The Rust harness checks every generated struct and enum
+for an explicit representation, builds the consumer crates, runs tests
+and Clippy, and checks the expected diagnostic for each invalid caller.
+Run both commands so a stale snapshot cannot hide a template change.
 
 Look under `templates/code/rust/tests/` for the checks.
 
+- `visibility_default/internal.rs` records all signal kinds inside the owning
+  crate. Its `compile-fail/` cases verify that other crates cannot use them.
+- `visibility/test.rs` calls the exported signals from a separate crate.
+  Its negative cases check that unlisted signals stay private, including
+  base signals and refinements that share an instrument name.
 - `spans/compile-fail/` catches missing required arguments and attempts to
   set a sampling-only attribute on the active span.
 - `spans/tests/start.rs` uses a sampler that drops an unlinked span and
@@ -35,11 +41,10 @@ Look under `templates/code/rust/tests/` for the checks.
   attributes with their OpenTelemetry types. The wrappers add no storage.
   Building records, collecting attributes and exporting telemetry still
   have runtime costs.
-- `params/tests/operation.rs` runs the same operation with different application
-  processor settings. At `Info` only the invoice issuance is recorded. At
-  `Debug` the delivery delay is also recorded. Both events carry the invoice ID and
-  the active span's trace and span IDs across a task boundary. Both
-  configurations record the same invoice amount. With explicit no-op
+- `params/tests/operation.rs` verifies that invoice issuance at `Info` and
+  the delay at `Debug` both reach the SDK exporter. Both carry the invoice
+  ID and the active span's trace and span IDs across a task boundary. The
+  test also checks the invoice amount. With explicit no-op
   providers the operation preserves its caller's context without recording.
 - The `implicit_*` cases in `params/compile-fail/` and `metrics/compile-fail/`
   check that calling `default()` on a logger, tracer, meter, span or metric
@@ -57,6 +62,16 @@ Look under `templates/code/rust/tests/` for the checks.
   `cargo check --lib` with the SDK only in `[dev-dependencies]`. That check
   would fail if a generated entity still referenced the SDK.
 - `metrics/test.rs` checks exported names, units, values and typed attributes.
+
+## Verify Collector filtering
+
+Send the same synthetic operation through the
+[Collector logs pipeline](./setup.md#filter-logs-in-the-collector) with
+each threshold. Use a second, unfiltered logs pipeline in the test
+Collector to inspect its input. Both events should arrive in both runs.
+At `Info` only issuance should reach the filtered exporter. At `Debug`
+both events should pass. Check that neither setting changes the span,
+the invoice amount or the correlation fields.
 
 ## Check a consuming library
 
