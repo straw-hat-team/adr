@@ -1,194 +1,100 @@
 ---
 id: '5736580914'
-title: Rust telemetry is written with tracing and exported through OpenTelemetry
+title: Rust services and libraries use Weaver-generated OpenTelemetry instrumentation
 state: Draft
 created: 2026-10-22
-tags: [rust, tracing, opentelemetry, otel, observability, logging, metrics, telemetry]
+tags: [rust, weaver, tracing, opentelemetry, otel, observability, logging, metrics, telemetry]
 category: General
 ---
 
-# Rust telemetry is written with tracing and exported through OpenTelemetry
+# Rust services and libraries use Weaver-generated OpenTelemetry instrumentation
 
 ## Context
 
-[ADR#1008684393](../1008684393/README.md#telemetry) sends traces, metrics and
-logs over OTLP to an OpenTelemetry Collector, and
-[ADR#1631648331](../1631648331/README.md) makes Rust the language for new
-services and programs. Rust offers two APIs to write that telemetry against:
-the `tracing` crate, bridged to OpenTelemetry by `tracing-opentelemetry` and
-`opentelemetry-appender-tracing`, or the `opentelemetry` crate directly. Each
-codebase picking its own leads to broken traces, because the two APIs keep
-separate ideas of the current span.
+A store knows when it lost a change event. The application that opened the
+store knows its deployment identity, sampling policy and Collector endpoint.
+The store needs to report the loss even when different programs use it.
+Requiring the store to configure an exporter would force every caller to
+accept its choice of backend and runtime.
 
-Rust services often depend on `tracing` through Tokio, hyper, tower or tonic.
-The `tracing-opentelemetry` layer on a `tracing-subscriber` registry can
-export the spans and events those libraries emit.
+[ADR#1008684393](../1008684393/README.md#telemetry) specifies how services
+export telemetry. [ADR#4711775939](../4711775939/README.md#opentelemetry-semantic-conventions)
+gives the semantic convention registry a home in `otel/registry/`. We still
+need to ensure that [Rust](../1631648331/README.md) callers follow that
+registry when they record an operation.
 
-Going OpenTelemetry-direct everywhere does not remove `tracing`. It adds a
-second system next to it:
-
-- `tracing` tracks its own current span and OpenTelemetry tracks its own
-  `Context`. `tracing-opentelemetry` bridges them in both directions since
-  0.32. With context activation enabled, a `tracing` span with the default
-  parent takes the current OpenTelemetry `Context` as its parent. Entering
-  the span activates a matching `Context`. An explicit `parent: None` starts
-  a new trace.
-  Mixing both APIs freely in the same code still produces traces with the
-  wrong shape
-  ([opentelemetry-rust#1690](https://github.com/open-telemetry/opentelemetry-rust/issues/1690)),
-  and the OpenTelemetry Rust maintainers closed the unification discussion
-  calling a single context unrealistic
-  ([opentelemetry-rust#1571](https://github.com/open-telemetry/opentelemetry-rust/issues/1571)).
-- OpenTelemetry's current `Context` is thread-local. Wrapping a handler with
-  `FutureExt::with_context` activates it on each poll, including calls the
-  handler awaits inline. A separately spawned task needs its own wrapper.
-  `tracing` offers `.instrument()` for the same purpose.
-- OpenTelemetry Rust has no logging API for application code. Its Logs Bridge
-  API "is not intended to be called by application developers directly", and
-  `opentelemetry-appender-tracing` is the appender that takes `tracing` events
-  ([docs/logs.md](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/logs.md)).
-
-`tracing` has been at 0.1 for years and leaves export to subscribers.
-The `opentelemetry` API has changed across minor releases. For example,
-[0.32 removed several `SpanBuilder` methods](https://docs.rs/crate/opentelemetry/0.33.1/source/CHANGELOG.md)
-and moved sampling types into `opentelemetry_sdk`.
-Its Traces API and SDK are still Beta, and 1.0 has no date
-([project status](https://github.com/open-telemetry/opentelemetry-rust#project-status)).
-`tracing-opentelemetry` has to move in lockstep with every OpenTelemetry minor.
-Keeping OpenTelemetry behind a facade limits the code affected by upgrades.
-
-`tracing` still cannot express everything in the OpenTelemetry data model.
-The OpenTelemetry Rust project's own guidance says to use `tracing` for logs
-and events, the OpenTelemetry Metrics API for metrics, and the OpenTelemetry
-Tracing API for spans
-([docs/traces.md](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/traces.md),
-work in progress). It also narrows where that matters: for internal spans,
-in-process work that never crosses a process boundary, `tracing` through the
-bridge gives a result "nearly identical" to the OpenTelemetry API. The gaps
-sit at the edges and in a few kinds of data:
-
-- **Edge spans:** span kind, a remote parent and links matter most on the
-  server, client, producer and consumer spans at a process boundary. Through
-  `tracing`, the bridge needs the parent, kind and sampling links before
-  the underlying OpenTelemetry span starts. By the time an `#[instrument]`
-  function body runs, the span has already been entered
-  ([tracing-opentelemetry#253](https://github.com/tokio-rs/tracing-opentelemetry/issues/253)),
-  and `otel.name` or `otel.kind` recorded later are silently dropped
-  ([tracing-opentelemetry#240](https://github.com/tokio-rs/tracing-opentelemetry/issues/240)).
-- **Metrics:** the `MetricsLayer` has no units or descriptions, takes only
-  static names, and degrades filtering for every layer.
-- **Recorded spans:** `tracing` has no explicit start or end timestamps, so a
-  span replayed from recorded data cannot be expressed.
-- **Structured values:** array attributes, structured log bodies such as
-  GenAI message content, and `valuable` cannot be passed through as typed
-  structures.
-- **Baggage:** `tracing` has no notion of it.
-
-Every limitation, with its workaround and the upstream issue, is in
-[tracing limitations](./references/limitations.md).
-
-The costs are not the same size. Those gaps cover the boundary middleware,
-metric instruments and a handful of call sites, and all of them can live in
-one crate. Going OpenTelemetry-direct everywhere touches every instrumented
-function, adds manual context passing across `.await`, and puts every call
-site on OpenTelemetry's breaking releases. The trade flips only for a program
-whose telemetry is mostly in the gaps, such as one that mostly emits GenAI
-events with structured bodies or mostly replays spans.
+Both a `tracing` span and an OpenTelemetry span can preserve the correct
+parent. A handwritten call to either API can also omit a required attribute,
+use the wrong type or turn an array into debug text. Generating only the
+attribute keys leaves those mistakes possible. A typed span starter can
+require an attribute as an argument and restrict which fields can be set
+after sampling. Changing that contract makes affected callers fail to
+compile when we regenerate and build them.
 
 ## Resolution
 
-Chosen option: application code writes logs and spans with `tracing`, and
-everything that needs the OpenTelemetry API lives in one telemetry crate,
-because it keeps OpenTelemetry's release churn and context handling out of
-domain code while using the OpenTelemetry API exactly where `tracing` falls
-short.
+Use the [shared Weaver Rust templates](https://github.com/TrogonStack/trogonstack-weaver-packages/tree/main/templates/code/rust)
+to call the OpenTelemetry API directly for the signals we define. The same
+rule applies inside a library, inside a service and at a process boundary.
+The application owns the SDK.
 
-### Application code
+### Recording an operation
 
-- Application and library code **MUST** write logs as `tracing` events and
-  internal spans as `tracing` spans, through `#[instrument]`,
-  `.instrument()` or `tracing::span!`.
-- Events **SHOULD** set `name:` and `target:` explicitly. Without `name:`, the
-  appender exports a synthesized `event <file>:<line>` as the event name
-  ([opentelemetry-rust#3797](https://github.com/open-telemetry/opentelemetry-rust/issues/3797)).
-- Attribute and event names **MUST** follow the OpenTelemetry semantic
-  conventions, written as dotted `tracing` field names such as
-  `"http.request.method"`.
-- Code **MUST NOT** hold a `Span::enter` guard across `.await`. Use
-  `.instrument()` for futures and `in_scope` for synchronous work. Carry an
-  active `tracing` span into spawned tasks with `.in_current_span()`. When
-  only an edge context is active, use the telemetry crate's
-  [task wrapper](./references/setup.md#tasks-and-threads).
-- Code **MUST NOT** use the `log` crate macros, `println!`, `eprintln!` or
-  `dbg!` for diagnostics.
-- Code outside the telemetry crate **MUST NOT** depend on `opentelemetry`,
-  `opentelemetry_sdk`, `tracing-opentelemetry` or any other OpenTelemetry
-  crate.
+| Intent                                                        | Interface                              |
+| ------------------------------------------------------------- | -------------------------------------- |
+| Trace work, including internal calls and transport operations | Generated span starter                 |
+| Count, measure or observe a value                             | Generated metric instrument            |
+| Report a named event with a stable set of fields              | Generated event emitter                |
+| Explain a problem to a person                                 | A diagnostic message through `tracing` |
 
-### The telemetry crate
+- Define or import each span, metric and named telemetry event in the registry.
+  New instrumentation **MUST** use the generated interfaces. Callers **MUST NOT**
+  rebuild instruments from constants, create parallel spans with `#[instrument]`
+  or `tracing::span!`, or encode metrics as log messages.
+- A diagnostic such as `tracing::warn!("retry budget low")` can change with the
+  wording of an error. When a dashboard, alert or consumer depends on a name
+  or field, give it a registry contract. Emit a named event once through the
+  generated emitter. Callers **MUST NOT** duplicate it with a logging macro.
+- Set the parent, kind, sampling attributes and any links needed by the sampler
+  before starting a span. Make its OpenTelemetry `Context` current while the
+  operation runs. Carry that context into related tasks and across transport
+  boundaries. A thread-local guard **MUST NOT** span an `.await`.
 
-- A program **MUST** keep all OpenTelemetry code in a single telemetry crate
-  of its workspace. It is the only place that installs the providers and the
-  only crate allowed to use the OpenTelemetry API.
-- It **MUST** install the providers once, at startup, from the standard
-  `OTEL_*` environment variables
-  ([ADR#1008684393](../1008684393/README.md#telemetry)): `tracing-subscriber`
-  with the `tracing-opentelemetry` layer for spans, the
-  `opentelemetry-appender-tracing` layer for logs, the W3C Trace Context and
-  Baggage propagators, and the OTLP exporters.
-- It **MUST** filter the exporter's own transport crates (`hyper`, `h2`,
-  `tonic`, `reqwest`) out of the OpenTelemetry layers, so exporting telemetry
-  does not produce telemetry
-  ([opentelemetry-rust#2877](https://github.com/open-telemetry/opentelemetry-rust/issues/2877)).
-- It **MUST** flush and shut the providers down on exit, with a bounded
-  timeout.
-- Edge spans (server, client, producer and consumer) **MUST** be created by
-  boundary middleware in the telemetry crate, which extracts or injects the
-  W3C `traceparent`, `tracestate` and `baggage` headers and sets the span kind
-  at creation. It **SHOULD** use the OpenTelemetry Tracing API for edge spans
-  and **MUST** make the edge span current while the handler runs so internal
-  spans and logs share its trace.
-- Metrics **MUST** use the OpenTelemetry Metrics API, with instruments
-  declared in the telemetry crate and exposed to application code as
-  functions or types named for the domain. Metrics **MUST NOT** go through the
-  `tracing-opentelemetry` `MetricsLayer`.
-- Recorded spans with explicit timestamps, array attributes and structured log
-  bodies **MUST** be emitted through functions in the telemetry crate that use
-  the OpenTelemetry API and the active `Context`.
-- Baggage is context propagation, not span data. The telemetry crate **MUST**
-  create it, attach it to the `Context`, and extract and inject it at service
-  boundaries alongside the trace context.
-- All OpenTelemetry crates **MUST** stay on one minor version across the
-  workspace, upgraded together with the matching `tracing-opentelemetry`.
+### Library responsibilities
 
-### Enforcement
+- An instrumented library **MUST** accept the generated handles or instruments
+  it needs at construction. It **MUST** work with no-op handles when its caller
+  has no SDK. Code that emits no telemetry needs no telemetry dependency.
+- Generated code and context helpers may depend on the `opentelemetry` API.
+  Libraries **MUST NOT** require `opentelemetry_sdk` or exporters at runtime,
+  install a subscriber or look up providers in process globals. Tests may
+  inject SDK providers with in-memory exporters.
+- Keep instrumentation local to the operation. A library can bundle generated
+  instruments behind its own methods so its business methods need no SDK types.
 
-- The dependency boundary **MUST** be enforced in CI with `cargo-deny`, using
-  `bans.deny` with `wrappers` that names the telemetry crate and the
-  OpenTelemetry crates that depend on each other.
-- Clippy **SHOULD** deny the `log` macros, `println!`, `eprintln!`, `dbg!`,
-  and span guards held across `.await`, with `disallowed-macros` and
-  `await-holding-invalid-types`.
+### Application responsibilities
 
-The configuration for both is in [setup](./references/setup.md#enforcement).
+- At startup the application **MUST** configure the resource, providers,
+  propagation, sampling and exporters once. It builds and injects the handles.
+  It may share that setup through a runtime crate. The application owns
+  flushing and shutdown within its termination deadline.
+- Services **MUST** follow [the OTLP and serving rules](../1008684393/README.md#telemetry).
+  Use the `tracing` log appender for diagnostics. Keep an existing span bridge
+  only for instrumentation that still needs it. Each operation **MUST** have
+  one owner during migration.
+- Pin the generator and registry inputs. CI **MUST** check regeneration,
+  compile the consumers and verify the library dependency boundary. Test
+  exported records, including parentage, field types and cancellation.
 
-### Exceptions
-
-- A program whose telemetry is mostly in the gaps above **MAY** use the
-  OpenTelemetry API throughout, and **MUST** record that in its own ADR that
-  links here.
-- This ADR **SHOULD** be revisited when OpenTelemetry Rust reaches 1.0 for
-  traces, or when the share of code that needs the OpenTelemetry API stops
-  being an exception.
+This costs a generation step and requires compatible OpenTelemetry API
+versions across consumers. When the registry or template lacks a capability,
+extend it and test the generated caller before migrating that operation.
 
 ## Links
 
-- [Tracing limitations](./references/limitations.md)
-- [Setup](./references/setup.md)
-- [ADR#1008684393](../1008684393/README.md)
-- [ADR#1631648331](../1631648331/README.md)
-- [Tech Radar: OpenTelemetry](../../radar/items/opentelemetry.md)
-- [Tech Radar: Rust](../../radar/items/rust.md)
-- [OpenTelemetry Rust traces guidance](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/traces.md)
-- [OpenTelemetry Rust logs guidance](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/logs.md)
-- [tracing-opentelemetry](https://github.com/tokio-rs/tracing-opentelemetry)
+- [Set up and migrate Rust instrumentation](./references/setup.md)
+- [Verify the decision and understand the limits](./references/limitations.md)
+- [Tech Radar for OpenTelemetry](../../radar/items/opentelemetry.md)
+- [OpenTelemetry client design principles](https://opentelemetry.io/docs/specs/otel/library-guidelines/)
+- [Rust tracing guidance](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/traces.md)
+- [Rust logging guidance](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/logs.md)

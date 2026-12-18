@@ -13,6 +13,6 @@ Instrumentation is written against the OpenTelemetry APIs and shipped through th
 backend stays a deployment decision instead of a rewrite. Reaching for a vendor agent or a proprietary SDK
 instead needs a justification.
 
-In Rust, application code writes logs and internal spans with `tracing`, and one telemetry crate owns the
-OpenTelemetry API for edge spans, metrics, and the data `tracing` cannot express. See
-[ADR#5736580914](../../adrs/5736580914/README.md).
+Rust services and libraries use Weaver-generated OpenTelemetry spans, metrics and named events.
+The application configures the SDK and injects the handles. Use `tracing` for diagnostic messages.
+See [ADR#5736580914](../../adrs/5736580914/README.md).

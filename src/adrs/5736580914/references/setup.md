@@ -1,195 +1,162 @@
-# Setup
+# Set up Rust telemetry
 
-How the telemetry crate from
-[ADR#5736580914](../README.md#the-telemetry-crate) is built, and the
-configuration that enforces the boundary. This guide uses the
-[versions listed in tracing limitations](./limitations.md#versions).
+Use this guide to apply [ADR#5736580914](../README.md) to an application
+and the libraries it calls. The examples use the Rust fixtures in the
+[shared Weaver package](https://github.com/TrogonStack/trogonstack-weaver-packages/tree/main/templates/code/rust).
 
-## Startup
+## Generate the library interfaces
 
-The telemetry crate exposes one function that `main` calls before anything
-else, and returns a guard that `main` holds until exit.
+1. Declare or import the semantic conventions in
+   [`otel/registry/`](../../4711775939/README.md#opentelemetry-semantic-conventions).
+   Give a span its kind, naming rules and required attributes. Mark any
+   optional attributes that influence sampling as sampling-relevant.
+1. Pin Weaver, the registry dependencies and the shared templates and policies.
+   Check the registry and generate the `code/rust` target into a dedicated
+   module. Use a package revision with `SpanStart`, `in_scope` and
+   `into_attributes`. [Verify the output](./limitations.md#run-the-consumer-tests)
+   before upgrading a pin.
+1. Set the instrumentation name and version for the code that records the
+   signals. The registry supplies the schema URL. The application supplies
+   `service.name` on its resource, so the same library can run in different
+   services.
+1. Keep the OpenTelemetry API available to the generated module. Use a Rust
+   toolchain with async closures (1.85 or later) and meet the minimum versions
+   of the pinned dependencies. Keep the SDK and exporters in the application.
+   An instrumented library can use the SDK as a development dependency.
 
-- Build the resource with `Resource::builder()`, not `builder_empty()`. Only
-  the former reads `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`.
-- Leave the exporter unconfigured in code. `opentelemetry-otlp` reads
-  `OTEL_EXPORTER_OTLP_ENDPOINT`, `_PROTOCOL`, `_HEADERS`, `_TIMEOUT` and
-  `_COMPRESSION`, with the per-signal variants taking precedence, and the SDK
-  reads `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`.
-- Read `OTEL_SDK_DISABLED`, `OTEL_PROPAGATORS` and
-  `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` in the
-  telemetry crate. The Rust SDK does not read them; Spin
-  ([env.rs](https://github.com/spinframework/spin/blob/main/crates/telemetry/src/env.rs))
-  and wasmCloud
-  ([otel.rs](https://github.com/wasmCloud/wasmCloud/blob/main/crates/wash-runtime/src/observability/otel.rs))
-  implement them the same way.
-- Install a [`TextMapCompositePropagator`](https://docs.rs/crate/opentelemetry/0.33.1/source/src/propagation/composite.rs)
-  with `global::set_text_map_propagator`. Combine `TraceContextPropagator`
-  for `traceparent` and `tracestate` with `BaggagePropagator` for `baggage`.
-  Keep propagation active when export is disabled.
-- Register `global::set_meter_provider` so the metric instruments resolve.
+## Connect the application
 
-The subscriber stacks the layers on one registry, each with its own filter:
+Build the resource and providers once. Use `Resource::builder()` to include
+the default detectors for `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES`.
+For a generated entity, move the attributes into the application's resource
+builder. This replaces `Resource::from(entity)` in older generated code.
 
-```text
-registry
-├── fmt layer                         filter: RUST_LOG
-├── tracing-opentelemetry layer       filter: hyper, h2, tonic, reqwest off
-└── appender-tracing bridge layer     filter: hyper, h2, tonic, reqwest off
+```rust
+let resource = opentelemetry_sdk::Resource::builder()
+    .with_schema_url(entity.into_attributes(), semconv::SCHEMA_URL)
+    .build();
 ```
 
-Per-layer filters let local output and exported telemetry differ. The
-transport filter on the OpenTelemetry layers stops the exporter's own HTTP and
-gRPC traffic from being exported in turn
-([basic-otlp example](https://github.com/open-telemetry/opentelemetry-rust/blob/main/opentelemetry-otlp/examples/basic-otlp/src/main.rs)).
+Configure the OTLP exporters from the standard `OTEL_*` environment variables
+and send all signals to the [Collector](../../1008684393/README.md#telemetry).
+Check which settings the pinned SDK reads. In Rust 0.33 the application
+handles `OTEL_SDK_DISABLED`, `OTEL_PROPAGATORS` and the signal exporter
+selectors. Keep propagation working when export is disabled.
 
-## Shutdown
+Build the generated handles from the matching providers. For example, a store
+can accept a generated meter and construct its counters once. A component
+that also traces operations and emits events can take a tracer and logger.
+The constructors accept providers through OpenTelemetry API traits.
 
-After draining requests, explicitly shut down the tracer, logger and meter
-providers while the runtime is still available. Give the whole operation a
-deadline shorter than the remaining termination grace period. Run blocking
-provider calls on a separate thread and wait for completion only until that
-deadline. In 0.33.1 the
-[meter provider](https://docs.rs/crate/opentelemetry_sdk/0.33.1/source/src/metrics/meter_provider.rs)
-ignores the timeout passed to `shutdown_with_timeout`. A synchronous
-`force_flush` can also block before shutdown begins.
-
-Use the guard's `Drop` only as a fallback. An abort skips destructors, and a
-panic hook that waits on the exporter can deadlock if the exporter panicked.
-
-## Boundaries
-
-Install middleware on HTTP requests, gRPC calls and NATS messages. Skip
-operational routes under `/-/` and `grpc.health.v1` before creating spans,
-as required by [ADR#1008684393](../../1008684393/README.md#telemetry).
-
-1. On receipt, use `extract_with_context(&Context::new(), carrier)`. An
-   absent or malformed `traceparent` then starts a fresh trace instead of
-   inheriting an unrelated span on the worker thread.
-1. Start the server or single-message consumer span with the extracted
-   context as its parent. Use `parent.with_span(span)` to retain baggage.
-   Run the handler with `FutureExt::with_context` so its context is active
-   on every poll. For batch consumers, supply the
-   [message links](./limitations.md#links) before sampling.
-1. On send, start a client or producer span under the active context. Use
-   `inject_context` with that outgoing span's context so the next service
-   sees the outgoing span ID in `traceparent`. Propagate `tracestate` and
-   permitted baggage with it. Keep the outgoing context current during I/O.
-
-`tower-http`'s `TraceLayer` builds a `tracing` span but does not extract or
-inject context. Use a tower layer on the gRPC server and channel to handle
-metadata. For `async-nats`, implement the OpenTelemetry `Injector` and
-`Extractor` over the message headers, following
-the W3C `traceparent` header NATS uses for message tracing
-([NATS ADR-41](https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-41.md)).
-
-### Tasks and threads
-
-Keep the bridge's default `with_context_activation(true)`. A handler's
-`#[instrument]` span then inherits the edge context. Inside that span use
-`tokio::spawn(fut.in_current_span())` for a task, or capture
-`tracing::Span::current()` and call `span.in_scope(...)` on a worker thread.
-
-When the only active span comes from the OpenTelemetry API, there is no
-`tracing` span for `.in_current_span()` to capture. Expose a wrapper in the
-telemetry crate that calls `fut.with_current_context()` before spawning.
-For blocking work, capture `Context::current()` before dispatch and attach
-it inside the closure for the duration of the work.
-
-## Tests
-
-Use `InMemorySpanExporter` and `InMemoryLogExporter` from
-`opentelemetry_sdk` with the `testing` feature. Scope the subscriber to the
-test future with `.with_subscriber(...)` and pass it to spawned tasks with
-`.with_current_subscriber()`. A thread-local default alone misses work that
-moves to another runtime thread. Close the spans and flush before asserting.
-
-- Send a sampled request with trace state and baggage. Check the parent IDs
-  from the remote span through the server, handler and client spans. Extract
-  the outbound headers and compare the trace ID, client span ID, trace state
-  and baggage with the expected values.
-- Spawn work before and inside the handler's first `tracing` span. Check that
-  each log carries the trace ID and the span ID active at its spawn point.
-- Repeat with missing and malformed trace headers under an unrelated ambient
-  span. Check that neither request inherits that span or the previous
-  request's baggage.
-
-## Enforcement
-
-Run `cargo deny check bans` in CI to reject direct dependencies on the
-listed crates outside the allowed wrappers. This example covers the
-[documented versions](./limitations.md#versions) with the default OTLP HTTP
-exporter. Replace `telemetry` with the name of the workspace's telemetry crate.
-
-```toml
-# deny.toml
-[bans]
-deny = [
-  { crate = "opentelemetry", wrappers = [
-    "telemetry",
-    "opentelemetry_sdk",
-    "opentelemetry-http",
-    "opentelemetry-otlp",
-    "opentelemetry-proto",
-    "opentelemetry-appender-tracing",
-    "tracing-opentelemetry",
-  ] },
-  { crate = "opentelemetry_sdk", wrappers = ["telemetry", "opentelemetry-otlp", "opentelemetry-proto"] },
-  { crate = "tracing-opentelemetry", wrappers = ["telemetry"] },
-  { crate = "opentelemetry-http", wrappers = ["telemetry", "opentelemetry-otlp"] },
-  { crate = "opentelemetry-otlp", wrappers = ["telemetry"] },
-  { crate = "opentelemetry-proto", wrappers = ["telemetry", "opentelemetry-otlp"] },
-  { crate = "opentelemetry-appender-tracing", wrappers = ["telemetry"] },
-]
+```rust
+let meter = semconv::meter::Meter::new(&meters, Default::default());
+let tracer = semconv::tracer::Tracer::new(&traces, Default::default());
+let logger = semconv::logger::Logger::new(&logs, Default::default());
 ```
 
-Each `wrappers` list names the allowed direct dependents of one crate. For
-example, `opentelemetry-otlp` needs `opentelemetry-http` for HTTP export and
-has its own ban so application crates cannot use the exporter directly.
-Review the graph when adding crates or changing features. If you enable
-`jaeger_remote_sampler`, add `opentelemetry_sdk` to the wrappers for
-`opentelemetry-http`. Give new OpenTelemetry crates their own bans.
+For a program without an SDK, use the handles' no-op defaults. The generated
+tracer and logger keep their concrete types. A field written as
+`semconv::tracer::Tracer` selects the no-op tracer. To accept either provider,
+make the component generic over the OpenTelemetry API type.
 
-Configure Clippy to flag diagnostic macros and span guards held across
-`.await`.
+```rust
+struct Store<T: opentelemetry::trace::Tracer> {
+    tracer: semconv::tracer::Tracer<T>,
+}
 
-```toml
-# clippy.toml
-disallowed-macros = [
-  { path = "log::log", reason = "use tracing" },
-  { path = "log::trace", reason = "use tracing" },
-  { path = "log::debug", reason = "use tracing" },
-  { path = "log::info", reason = "use tracing" },
-  { path = "log::warn", reason = "use tracing" },
-  { path = "log::error", reason = "use tracing" },
-  { path = "std::println", reason = "use tracing" },
-  { path = "std::eprintln", reason = "use tracing" },
-  { path = "std::dbg", reason = "use tracing" },
-]
-await-holding-invalid-types = [
-  { path = "tracing::span::Entered", reason = "use .instrument() for futures or in_scope for synchronous work" },
-  { path = "tracing::span::EnteredSpan", reason = "use .instrument() for futures or in_scope for synchronous work" },
-]
+let instrumented = Store { tracer };
+let disabled = Store { tracer: semconv::tracer::Tracer::default() };
 ```
 
-Set the lint levels in the workspace root so violations fail CI.
+Methods that put the span in a context require `T::Span: Send + Sync + 'static`.
+Choose the handles when constructing the component. Its business methods use
+the same generated calls in either case.
 
-```toml
-# Cargo.toml
-[workspace.lints.clippy]
-disallowed_macros = "deny"
-await_holding_invalid_type = "deny"
+Install `opentelemetry-appender-tracing` for diagnostics. Filter the
+exporter's own transport targets such as `hyper`, `h2`, `reqwest` and
+`tonic` from the export layer to prevent feedback. Local formatting can
+have its own filter. The generated event emitter writes a named log record
+through the injected logger and needs no appender.
+
+## Trace an operation
+
+Start the generated span with the active context. Pass the same parent to
+`in_scope` so the operation retains the parent's baggage. The generated
+future makes the span current on each poll and ends it on completion or
+cancellation. Record the outcome inside the closure while the typed handle is
+still available. This example uses the `spans` fixture and a caller-supplied
+future that returns a generated task ID.
+
+```rust
+let parent = opentelemetry::Context::current();
+let span = trace::start_myapp_task_run(
+    &parent,
+    &tracer,
+    trace::MyappTaskRunName::ByState,
+    attribute::MyappTaskState::Queued,
+    [],
+);
+span.in_scope(&parent, async |active| {
+    let id = run_task().await;
+    active.set_attributes([trace::MyappTaskRunAttr::TaskId(id)]);
+}).await;
 ```
 
-Opt each package into the workspace lints in its own manifest, including
-the root package if there is one.
+When spawning related work, capture the context **before** dispatch. Inline
+awaits run within their caller's scope. A task scheduled independently may
+run on a different thread.
 
-```toml
-# Member Cargo.toml
-[lints]
-workspace = true
+```rust
+use opentelemetry::context::FutureExt;
+
+let child = tokio::spawn(task.with_current_context());
 ```
 
-Run `cargo clippy --workspace --all-targets` in CI. If a command line tool
-uses `println!` for its output, scope `#[allow(clippy::disallowed_macros)]`
-to the function that renders that output.
+For synchronous work on a worker thread, capture `Context::current()` on
+the caller and attach it for the duration of the worker closure. Keep
+thread-local guards out of async suspension points.
+
+## Cross a transport boundary
+
+Use a composite W3C Trace Context and Baggage propagator at the HTTP, gRPC or
+messaging adapter. Skip operational endpoints under `/-/` and
+`grpc.health.v1` before creating spans.
+
+- On receipt, extract against a fresh context with
+  `extract_with_context(&Context::new(), carrier)`. An invalid or missing
+  trace header then cannot pick up an unrelated ambient parent.
+- Start the generated server span with the extracted parent. For a batch
+  consumer, collect the message contexts and supply links before sampling
+  through `tracer::SpanStart::new(&parent).with_link(message_span_context)`.
+  Chain `with_link` for each message. A link added after start cannot affect
+  the sampling decision.
+- On send, create the client or producer span first. Inject its context
+  into the outgoing headers so the receiver sees that span's ID. Propagate
+  `traceparent`, `tracestate` and only the baggage allowed across that
+  boundary. Keep the span alive through the I/O it measures.
+- To replay a recorded span, pass `SpanStart::new(&parent).with_start_time(start)`
+  to the starter and call `end_with_timestamp(end)` on the returned span.
+
+## Shut down
+
+Drain requests, then flush and shut down the providers while the runtime
+is available. Bound the entire operation by the remaining termination grace
+period. Run blocking provider calls on a separate thread and wait only until
+the deadline. The [0.33.1 meter provider](https://docs.rs/crate/opentelemetry_sdk/0.33.1/source/src/metrics/meter_provider.rs)
+ignores the argument to `shutdown_with_timeout`. A preceding synchronous
+`force_flush` may also block.
+
+## Migrate existing instrumentation
+
+1. Capture the current trace shape, event names, metric units and field types
+   for an operation, including its failure path. Identify which layer owns
+   each span, including spans emitted by dependencies.
+1. Generate its typed interfaces and replace the old call in the same change.
+   Remove the corresponding `#[instrument]`, manual span or duplicate event.
+   Preserve externally consumed names and units or coordinate their migration.
+1. Compare the emitted records through a Collector. Check the incoming parent,
+   the outgoing span ID, the final outcome, cancellation and any duplicate
+   records. Test disabled export too.
+1. Remove `tracing-opentelemetry` when no remaining spans depend on it.
+   The log appender can stay. Keep the
+   [verification checks](./limitations.md) in CI.
