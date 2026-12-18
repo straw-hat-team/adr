@@ -54,7 +54,13 @@ the [shared Weaver Rust templates](https://github.com/TrogonStack/trogonstack-we
 The `opentelemetry_sdk` crate implements that API. The application configures
 its providers and connects them to exporters.
 
-For example, at startup a server creates an SDK tracer provider, builds the
+**Weaver wraps OpenTelemetry handles for type safety only.** A generated
+`Logger<L>` stores just the OpenTelemetry logger `L`. Rust's
+`#[repr(transparent)]` gives both types the same layout. The registry
+determines which calls and attributes compile. Passing a currency where
+an invoice ID is required fails to compile even though both wrap strings.
+
+At startup a server creates an SDK tracer provider, builds the
 store's generated tracer from that provider and passes it to `Store::new`.
 When the store starts a span, the server's SDK processes it. A test that
 wants to disable recording passes a tracer built from an explicit no-op
@@ -84,13 +90,14 @@ provider to the same constructor.
 ### Choosing which logs to emit
 
 The library reports a delivery delay as a registered `Debug` event with
-the required invoice ID. The application reads its configured minimum
-severity at startup, sets it on the generated logger and passes that logger
-to the library. With a minimum of `Info`, the generated emitter skips the
-delay before creating a record. At `Debug`, it asks the OpenTelemetry
-logger whether the event is enabled. The same library call serves both
-configurations. No flag, build profile or time limit can waive the registry
-contract.
+the required invoice ID. The application configures filtering on its
+OpenTelemetry provider at startup. The generated emitter asks the injected
+OpenTelemetry logger's `event_enabled` method whether to create a record.
+The wrapper stores no threshold and makes no filtering decision.
+
+An operator can lower the application's minimum from `Info` to `Debug`
+to see the delay. The library makes the same typed call in both cases.
+No flag, build profile or time limit can waive the registry contract.
 
 ### Library responsibilities
 
@@ -108,8 +115,8 @@ contract.
 ### Application responsibilities
 
 - At startup the application **MUST** configure the resource, providers,
-  propagation, sampling and exporters once. It **MUST** construct the
-  generated handles and pass each library the ones it needs. It may share
+  propagation, sampling, log filtering and exporters once. It **MUST** construct
+  the generated handles and pass each library the ones it needs. It may share
   that setup through a runtime crate. The application owns flushing and
   shutdown within its termination deadline.
 - To disable recording, the caller **MUST** explicitly supply handles

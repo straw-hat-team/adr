@@ -13,7 +13,7 @@ and the libraries it calls. The examples use the Rust fixtures in the
 1. Pin Weaver, the registry dependencies and the shared templates and policies.
    Check the registry and generate the `code/rust` target into a dedicated
    module. Use a package revision that requires explicit providers and
-   includes `SpanStart`, `in_scope`, `with_minimum_severity` and `into_attributes`.
+   includes `SpanStart`, `in_scope` and `into_attributes`.
    [Verify the output](./limitations.md#run-the-consumer-tests)
    before upgrading a pin.
 1. Set the instrumentation name and version for the code that records the
@@ -111,25 +111,27 @@ during an investigation. For example, the `params` fixture defines
 `acme.billing.invoice.delivery_delayed` with a required invoice ID.
 Generate the emitter.
 
-In the **application**, read the minimum severity from configuration at
-startup. Here `config.minimum_severity` is an OpenTelemetry `Severity`.
-Build the logger and the invoice amount instrument from the application's
-providers and give both to the billing library.
+In the **application**, configure filtering when building the OpenTelemetry
+logger provider (`logs`). The Rust 0.33 SDK has no minimum severity setting
+on its provider builder. The [invoice fixture](https://github.com/TrogonStack/trogonstack-weaver-packages/blob/d0a7143da2c672a7662c462bd3bc966cacddbc47/templates/code/rust/tests/params/tests/operation.rs#L87-L150)
+shows how the application supplies a log processor with that policy.
+Applications can share this setup in their runtime crate.
+
+Build the typed handles from the configured providers and pass them to the
+billing library. Changing the threshold requires no change to this code.
 
 ```rust
 use semconv::{
     logger::Logger, meter::Meter, metric::BillingInvoiceAmount, options::InstrumentationOptions,
 };
 
-let logger = Logger::new(&logs, InstrumentationOptions::default())
-    .with_minimum_severity(config.minimum_severity);
+let logger = Logger::new(&logs, InstrumentationOptions::default());
 let meter = Meter::new(&meters, InstrumentationOptions::default());
 let billing = Billing::new(logger, BillingInvoiceAmount::new(&meter));
 ```
 
 In the **library**, report the delay at `Debug` using the injected logger.
-The event's severity describes the occurrence. The application's minimum
-determines whether the logger considers it for recording.
+The event's severity describes the occurrence.
 
 ```rust
 use opentelemetry::{logs::Severity, Context};
@@ -160,15 +162,14 @@ impl<L: opentelemetry::logs::Logger> Billing<L> {
 }
 ```
 
-The generated logger skips records below the configured minimum. For the
-rest it checks the provider's `event_enabled` with the severity and registered
-name before creating a record. The application needs no custom processor
-for this threshold. Without an explicit minimum the logger passes all levels
-to the provider. The registry's `opt_in` annotation documents intent and
-does not install a runtime filter.
+The generated emitter passes the event name and severity to OpenTelemetry's
+`event_enabled` before creating a record. The SDK can enable an event if any
+processor accepts it, then send the record to every processor. Each filtering
+processor must enforce its policy when it receives a record too. The registry's
+`opt_in` annotation documents intent and does not install a runtime filter.
 
 With a minimum of `Info` the fixture records invoice issuance. Set the
-minimum to `Debug` when constructing the logger to also see the delay.
+processor's minimum to `Debug` to also see the delay.
 Restore the threshold when the investigation ends. Both configurations
 require the same typed invoice ID. Keep flags and environment lookups
 out of the operation itself.

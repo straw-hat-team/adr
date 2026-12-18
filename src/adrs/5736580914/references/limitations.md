@@ -31,9 +31,13 @@ Look under `templates/code/rust/tests/` for the checks.
   and replay timestamps.
 - `spans/tests/lifetime.rs` checks context restoration between polls, late
   attributes and cancellation while another context survives.
-- `params/tests/operation.rs` runs the same operation with different logger
-  settings. At `Info` only the invoice issuance is recorded. At `Debug` the
-  delivery delay is also recorded. Both events carry the invoice ID and
+- `params/test.rs` compares the size and alignment of generated handles and
+  attributes with their OpenTelemetry types. The wrappers add no storage.
+  Building records, collecting attributes and exporting telemetry still
+  have runtime costs.
+- `params/tests/operation.rs` runs the same operation with different application
+  processor settings. At `Info` only the invoice issuance is recorded. At
+  `Debug` the delivery delay is also recorded. Both events carry the invoice ID and
   the active span's trace and span IDs across a task boundary. Both
   configurations record the same invoice amount. With explicit no-op
   providers the operation preserves its caller's context without recording.
@@ -42,8 +46,12 @@ Look under `templates/code/rust/tests/` for the checks.
   instrument fails to compile, including observable instruments.
 - `params/compile-fail/free_form_diagnostic.rs` passes a message where the
   generated debug event requires a typed invoice ID. Compilation fails.
-- `events/test.rs` checks that a filtered event never reaches the provider
-  and that the provider can still reject events above the threshold.
+- `params/compile-fail/wrong_event_attribute.rs` substitutes a typed currency
+  for a typed invoice ID. The compiler rejects it even though both wrap strings.
+- `params/compile-fail/raw_logger.rs` checks that a raw OpenTelemetry logger
+  cannot replace the registry's typed logger.
+- `events/test.rs` checks that the injected OpenTelemetry logger receives
+  the event name and severity and can decline the event before record creation.
 - `entities/test.rs` acts as the application. It builds an SDK resource from
   generated attributes and the schema URL. The harness first runs
   `cargo check --lib` with the SDK only in `[dev-dependencies]`. That check
