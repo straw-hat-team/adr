@@ -12,8 +12,9 @@ and the libraries it calls. The examples use the Rust fixtures in the
    optional attributes that influence sampling as sampling-relevant.
 1. Pin Weaver, the registry dependencies and the shared templates and policies.
    Check the registry and generate the `code/rust` target into a dedicated
-   module. Use a package revision with `SpanStart`, `in_scope` and
-   `into_attributes`. [Verify the output](./limitations.md#run-the-consumer-tests)
+   module. Use a package revision with `SpanStart`, `in_scope`,
+   `with_minimum_severity` and `into_attributes`.
+   [Verify the output](./limitations.md#run-the-consumer-tests)
    before upgrading a pin.
 1. Set the instrumentation name and version for the code that records the
    signals. The registry supplies the schema URL. The application supplies
@@ -46,12 +47,15 @@ selectors. Keep propagation working when export is disabled.
 Build the generated handles from the matching providers. For example, a store
 can accept a generated meter and construct its counters once. A component
 that also traces operations and emits events can take a tracer and logger.
-The constructors accept providers through OpenTelemetry API traits.
+The constructors accept providers through OpenTelemetry API traits. Read
+`minimum_severity` from application configuration as an OpenTelemetry
+`Severity`, for example `Severity::Info`.
 
 ```rust
 let meter = semconv::meter::Meter::new(&meters, Default::default());
 let tracer = semconv::tracer::Tracer::new(&traces, Default::default());
-let logger = semconv::logger::Logger::new(&logs, Default::default());
+let logger = semconv::logger::Logger::new(&logs, Default::default())
+    .with_minimum_severity(minimum_severity);
 ```
 
 For a program without an SDK, use the handles' no-op defaults. The generated
@@ -72,11 +76,41 @@ Methods that put the span in a context require `T::Span: Send + Sync + 'static`.
 Choose the handles when constructing the component. Its business methods use
 the same generated calls in either case.
 
-Install `opentelemetry-appender-tracing` for diagnostics. Filter the
-exporter's own transport targets such as `hyper`, `h2`, `reqwest` and
-`tonic` from the export layer to prevent feedback. Local formatting can
-have its own filter. The generated event emitter writes a named log record
-through the injected logger and needs no appender.
+## Enable a diagnostic
+
+Describe the occurrence in the registry, even if you only need the log
+during an investigation. For example, the `params` fixture defines
+`acme.billing.invoice.delivery_delayed` with a required invoice ID.
+Generate the emitter and call it where the delay is detected.
+
+```rust
+use opentelemetry::{logs::Severity, Context};
+use semconv::{attribute::BillingInvoiceId, event};
+
+event::emit_billing_invoice_delivery_delayed(
+    &Context::current(),
+    &logger,
+    BillingInvoiceId::from("invoice-1"),
+    [event::BillingInvoiceDeliveryDelayedOption::Severity(Severity::Debug)],
+);
+```
+
+The generated logger skips records below the configured minimum. For the
+rest it checks the provider's `event_enabled` with the severity and registered
+name before creating a record. Without an explicit minimum the logger passes
+all levels to the provider. The registry's `opt_in` annotation documents
+intent and does not install a runtime filter.
+
+With a minimum of `Info` the fixture records invoice issuance. Set the
+minimum to `Debug` when constructing the logger to also see the delay.
+Restore the threshold when the investigation ends. Both configurations
+require the same typed invoice ID. Keep flags and environment lookups
+out of the operation itself.
+
+If you need logs from a dependency that uses `tracing`, restrict the
+appender to the dependency's targets and exclude the exporter's own
+transport to prevent feedback. Generated emitters send records directly
+to the injected logger.
 
 ## Trace an operation
 
@@ -151,12 +185,13 @@ ignores the argument to `shutdown_with_timeout`. A preceding synchronous
 1. Capture the current trace shape, event names, metric units and field types
    for an operation, including its failure path. Identify which layer owns
    each span, including spans emitted by dependencies.
-1. Generate its typed interfaces and replace the old call in the same change.
-   Remove the corresponding `#[instrument]`, manual span or duplicate event.
+1. Define an event for each diagnostic you retain. Generate its typed
+   interfaces and replace the old call in the same change. Remove the
+   corresponding `#[instrument]`, manual span or logging macro.
    Preserve externally consumed names and units or coordinate their migration.
 1. Compare the emitted records through a Collector. Check the incoming parent,
    the outgoing span ID, the final outcome, cancellation and any duplicate
-   records. Test disabled export too.
-1. Remove `tracing-opentelemetry` when no remaining spans depend on it.
-   The log appender can stay. Keep the
+   records. Check the logs with debug disabled and enabled. Test disabled
+   export too.
+1. Remove span and log bridges once no dependency needs them. Keep the
    [verification checks](./limitations.md) in CI.

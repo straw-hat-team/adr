@@ -9,7 +9,8 @@ the generator and what still needs a service test.
 From the root of the [shared Weaver package](https://github.com/TrogonStack/trogonstack-weaver-packages),
 check out the revision used to generate the application. Use a revision
 containing the Rust `spans/tests/lifetime.rs` and `spans/tests/start.rs`
-fixtures. The older v0.5.0 package predates these APIs.
+fixtures and the `acme.billing.invoice.delivery_delayed` event in `params`.
+The older v0.5.0 package predates these fixtures.
 
 ```sh
 mise run weaver:test:templates
@@ -30,10 +31,15 @@ Look under `templates/code/rust/tests/` for the checks.
   and replay timestamps.
 - `spans/tests/lifetime.rs` checks context restoration between polls, late
   attributes and cancellation while another context survives.
-- `params/tests/operation.rs` sends a generated event and a diagnostic from a
-  spawned task. The log appender correlates both with the invoice span.
-  A plain spawn has no active parent in this test. With no-op handles the
-  operation preserves its caller's trace context without recording a span.
+- `params/tests/operation.rs` runs the same operation with different logger
+  settings. At `Info` only the invoice issuance is recorded. At `Debug` the
+  delivery delay is also recorded. Both events carry the invoice ID and
+  the active span's trace and span IDs across a task boundary. With no-op
+  handles the operation preserves its caller's context without recording.
+- `params/compile-fail/free_form_diagnostic.rs` passes a message where the
+  generated debug event requires a typed invoice ID. Compilation fails.
+- `events/test.rs` checks that a filtered event never reaches the provider
+  and that the provider can still reject events above the threshold.
 - `entities/test.rs` builds an SDK resource in the application from generated
   attributes and the schema URL. The generated crate compiles without the SDK.
 - `metrics/test.rs` checks exported names, units, values and typed attributes.
@@ -56,23 +62,28 @@ Reject `opentelemetry_sdk` and exporter crates anywhere in the library's
 normal dependency graph. Inspect the graph of the library separately from
 the application, where those dependencies are expected. Allow the
 `opentelemetry` API and development dependencies used by in-memory tests.
-Review new instrumentation for handwritten spans and instruments. A crate
-dependency check alone cannot tell which functions a caller used.
+Check first-party call sites for handwritten spans, instruments, log records
+and diagnostic macros, including calls behind debug flags. A crate dependency
+check alone cannot tell which functions a caller used. A dependency may
+itself use `tracing`.
 
 ## What these tests leave open
 
 - The Rust type system checks required arguments and their types. It cannot
   prove that the value is correct, that a conditional requirement applies
   or that the operation was instrumented exactly once.
-- Generated event emitters produce named log records with typed attributes.
-  An arbitrary structured log body needs a representation in the registry
-  and generator. Debug formatting a collection turns it into text.
+- Generated event emitters produce named log records with typed attributes
+  and no free-form body. A generic event that accepts arbitrary debug text
+  would hide the occurrence and its fields from the registry.
 - A bridge can preserve parentage for existing internal spans. The reason to
   migrate is the generated contract. The
   [Rust trace guidance](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/traces.md)
-  describes the tradeoffs. The [Rust logging guidance](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/logs.md)
-  covers diagnostics, and the [Logs API](https://opentelemetry.io/docs/specs/otel/logs/api/)
-  supports instrumentation libraries emitting records.
+  describes the tradeoffs.
+- The [Rust logging guidance](https://github.com/open-telemetry/opentelemetry-rust/blob/main/docs/logs.md)
+  recommends `tracing` for general application logging. We model every
+  diagnostic as a [named occurrence](https://opentelemetry.io/docs/specs/semconv/general/events/)
+  so that regeneration checks its required fields. Weaver owns the
+  [Logs API](https://opentelemetry.io/docs/specs/otel/logs/api/) calls.
 - In-memory exporters check SDK records. They cannot prove that a deployment
   preserves context over the wire, routes telemetry to the intended backend
   or meets its performance budget. Exercise the

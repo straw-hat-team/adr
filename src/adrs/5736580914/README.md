@@ -31,6 +31,11 @@ require an attribute as an argument and restrict which fields can be set
 after sampling. Changing that contract makes affected callers fail to
 compile when we regenerate and build them.
 
+A diagnostic can be useful for only a few minutes. Even then, whoever enables
+it needs to know what happened and which fields it carries. A registered
+event gives it a stable name and typed fields. An operator can then turn on
+the detail for an investigation without changing the code.
+
 ## Resolution
 
 Use the [shared Weaver Rust templates](https://github.com/TrogonStack/trogonstack-weaver-packages/tree/main/templates/code/rust)
@@ -40,25 +45,32 @@ The application owns the SDK.
 
 ### Recording an operation
 
-| Intent                                                        | Interface                              |
-| ------------------------------------------------------------- | -------------------------------------- |
-| Trace work, including internal calls and transport operations | Generated span starter                 |
-| Count, measure or observe a value                             | Generated metric instrument            |
-| Report a named event with a stable set of fields              | Generated event emitter                |
-| Explain a problem to a person                                 | A diagnostic message through `tracing` |
+| Intent                                                        | Interface                   |
+| ------------------------------------------------------------- | --------------------------- |
+| Trace work, including internal calls and transport operations | Generated span starter      |
+| Count, measure or observe a value                             | Generated metric instrument |
+| Log an occurrence at any severity, including debug and trace  | Generated event emitter     |
 
-- Define or import each span, metric and named telemetry event in the registry.
+- Define or import each span, metric and log event in the registry.
   New instrumentation **MUST** use the generated interfaces. Callers **MUST NOT**
   rebuild instruments from constants, create parallel spans with `#[instrument]`
   or `tracing::span!`, or encode metrics as log messages.
-- A diagnostic such as `tracing::warn!("retry budget low")` can change with the
-  wording of an error. When a dashboard, alert or consumer depends on a name
-  or field, give it a registry contract. Emit a named event once through the
-  generated emitter. Callers **MUST NOT** duplicate it with a logging macro.
+- Every log we write **MUST** use the generated emitter for the occurrence,
+  including temporary diagnostics and logs disabled by default. Callers
+  **MUST NOT** use handwritten log records, logging macros or a generic
+  message event to bypass the registry.
 - Set the parent, kind, sampling attributes and any links needed by the sampler
   before starting a span. Make its OpenTelemetry `Context` current while the
   operation runs. Carry that context into related tasks and across transport
   boundaries. A thread-local guard **MUST NOT** span an `.await`.
+
+### Choosing which logs to emit
+
+The application configures the logger to select registered events by name
+and severity. For example, it can enable a debug event for delayed invoice
+delivery while investigating a backlog. The call always supplies the invoice
+ID required by the registry. Disabling the event leaves that contract in
+place. No flag, build profile or time limit can waive it.
 
 ### Library responsibilities
 
@@ -79,12 +91,12 @@ The application owns the SDK.
   It may share that setup through a runtime crate. The application owns
   flushing and shutdown within its termination deadline.
 - Services **MUST** follow [the OTLP and serving rules](../1008684393/README.md#telemetry).
-  Use the `tracing` log appender for diagnostics. Keep an existing span bridge
-  only for instrumentation that still needs it. Each operation **MUST** have
-  one owner during migration.
+  Isolate any bridge needed for dependency output in the application.
+  Each operation **MUST** have one owner during migration.
 - Pin the generator and registry inputs. CI **MUST** check regeneration,
   compile the consumers and verify the library dependency boundary. Test
-  exported records, including parentage, field types and cancellation.
+  exported records, including parentage, field types, cancellation and
+  diagnostic filtering.
 
 This costs a generation step and requires compatible OpenTelemetry API
 versions across consumers. When the registry or template lacks a capability,
