@@ -139,10 +139,16 @@ schemas of its own.
    An owner's packages **MUST** live in its own repository, **MUST** be
    published as its own module under `buf.build/trogonstack`, and
    **MUST NOT** be added to trogon-proto. The module **MUST** take the
-   repository's name, as trogon-proto already does, so the
-   `TrogonStack/atlas` repository publishes `buf.build/trogonstack/atlas`.
-   An owner has one repository and one module, so the two names never
-   need translating. A module **MUST NOT** publish
+   repository's name, as trogon-proto already does. A product's schemas
+   live in its `<brand>-<product>` home repository per
+   [ADR#3545947886](../3545947886/README.md), so Atlas publishes
+   `buf.build/trogonstack/trogon-atlas`. An owner has one repository and
+   one module, so the two names never need translating. The repository
+   name **MUST** also be a valid registry module name: lowercase letters,
+   digits and hyphens, starting with a letter and not ending with a
+   hyphen. The registry cannot rename a module, so an owner whose
+   repository name fails this **MUST** rename the repository before its
+   first push. A module **MUST NOT** publish
    a package outside its own root. Consumers that need several depend on
    several modules; the registry organization, not a monorepo, provides
    the single place to find them.
@@ -266,7 +272,7 @@ schemas of its own.
 - A consumer finds a module's source at the repository of the same
   name. The import paths still start with the root, as in
   `trogonatlas/api/v1alpha1/service.proto` inside
-  `buf.build/trogonstack/atlas`.
+  `buf.build/trogonstack/trogon-atlas`.
 - Promotion costs a deprecation cycle. That is the price of never
   breaking a published path, and it is paid rarely because rule 4 keeps
   product-specific types out of the shared root in the first place.
@@ -284,6 +290,8 @@ schemas of its own.
   Protobuf service contracts and explains how to identify the area.
 - [ADR#0184938998](../0184938998/README.md): Domain Names and DNS-Rooted
   Identifiers Across Products
+- [ADR#3545947886](../3545947886/README.md): Product names across
+  repositories, packages and tools
 - [ADR#1394819661](../1394819661/README.md): Resource Is the Generic
   Noun, Object Is a Runtime Term
 - [ADR#4761776210](../4761776210/README.md): Resource hierarchy via
