@@ -138,18 +138,14 @@ schemas of its own.
    `db.trogonstack.com` and never with `trogondb.com`.
    An owner's packages **MUST** live in its own repository, **MUST** be
    published as its own module under `buf.build/trogonstack`, and
-   **MUST NOT** be added to trogon-proto. The module **MUST** take the
-   repository's name, as trogon-proto already does, so the `atlas`
-   repository publishes `buf.build/trogonstack/atlas`. The module name
-   follows the repository and not the root, so the module `atlas` holds the
-   `trogonatlas.` packages. Repository names drop the brand per
-   [ADR#3545947886](../3545947886/README.md). An owner has one repository and
-   one module, so the two names never need translating. The repository
-   name **MUST** also be a valid registry module name: lowercase letters,
-   digits and hyphens, starting with a letter and not ending with a
-   hyphen. The registry cannot rename a module, so an owner whose
-   repository name fails this **MUST** rename the repository before its
-   first push. A module **MUST NOT** publish
+   **MUST NOT** be added to trogon-proto. The Buf module **MUST** take
+   the name of the repository that holds the schemas. For example,
+   `TrogonStack/atlas` uses `buf.build/trogonstack/atlas` for packages
+   such as `trogonatlas.api.v1alpha1`. An owner has one repository and
+   one module, so the two names never need translating. The module name
+   **MUST** start with a lowercase letter, contain only lowercase letters,
+   digits and hyphens, and end with a letter or digit. The registry
+   cannot rename a module after the first push. A module **MUST NOT** publish
    a package outside its own root. Consumers that need several depend on
    several modules; the registry organization, not a monorepo, provides
    the single place to find them.

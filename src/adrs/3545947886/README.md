@@ -76,9 +76,8 @@ new decision.
   reorder or translate a word: `acme-orderbook`, `acme-ob`, `acme-book` and
   `order-book-acme` are wrong. The only exceptions are the Go, npm and JVM
   packages, where the module path, publisher scope or domain identifies the
-  owner, repositories, which drop `<brand>-` under
-  [Repositories](#repositories), and an explicitly allocated Protobuf package
-  root as described under [Name forms](#name-forms).
+  owner, and an explicitly allocated Protobuf package root as described
+  under [Name forms](#name-forms).
 - You **MUST NOT** pick a product name that, followed by `-`, starts the full
   name of another product, so `acme-order-book-*` matches one product only. A
   product named `acme-order` next to `acme-order-book` is wrong.
@@ -90,21 +89,14 @@ new decision.
 
 ### Repositories
 
-- You **MUST** drop `<brand>-` from a repository name. A repository lives
-  under the organization, whose name already says the brand, so
-  `github.com/acme/order-book` is the home repository of `acme-order-book`.
-  Names that leave the organization, such as executables, packages, images
-  and charts, keep the full name, apart from the Go, npm and JVM package
-  exceptions above. A repository that already carries the brand **MAY** keep
-  it, since renaming breaks every reference to it.
-- You **MUST** name the product's home repository `<product>`. It
+- You **MUST** name the product's home repository `<brand>-<product>`. It
   holds the server when there is one, and the docs, the schemas per
   [ADR#4711775939](../4711775939/README.md), and anything else that is not
   imported as a library. You **MUST NOT** put the implementation language in
   its name: a server is run, not imported, and rewriting it in another
   language must not rename it.
 - You **SHOULD** keep the server in the home repository, and **MAY** move it to
-  `<product>-server` only when it needs an owner or a release cadence
+  `<brand>-<product>-server` only when it needs an owner or a release cadence
   apart from the rest of the product. Either way, what it builds carries the
   server role. Its executable, image and chart use `-server`, per
   [Executables](#executables); an owned Rust Cargo package uses `_server`
@@ -112,19 +104,19 @@ new decision.
   like this:
 
   ```text
-  order-book/                               home repository, product name
+  acme-order-book/                          home repository, plain name
   ├── rsworkspace/
   │   └── crates/acme_order_book_server/    builds `acme-order-book-server`
   ├── proto/acme/order_book/v1/
   └── docs/
-  order-book.go/                            Go library, its own repository
-  order-book.ts/                            TypeScript library
+  acme-order-book.go/                       Go library, its own repository
+  acme-order-book.ts/                       TypeScript library
   ```
 
 - You **MUST** name a repository that holds a library for one language
-  `<product>.<ext>`, where `<ext>` is the extension
+  `<brand>-<product>.<ext>`, where `<ext>` is the extension
   [ADR#5842232571](../5842232571/README.md) fixes for that language, such as
-  `order-book.go`, `order-book.rs` or `order-book.ts`. A
+  `acme-order-book.go`, `acme-order-book.rs` or `acme-order-book.ts`. A
   `.<ext>` name always means "what you import in that language to use the
   product":
   - For a product that is a service, it is the client of that service.
@@ -138,28 +130,28 @@ new decision.
   that runs code for the user, such as workers or a framework, is a separate
   product with its own full name, built on top of the client.
 - You **MUST** name a repository that integrates the product into a framework
-  `<product>-<framework>.<ext>`, such as
-  `order-book-commanded.ex`, and **MUST** use the name the framework's
+  `<brand>-<product>-<framework>.<ext>`, such as
+  `acme-order-book-commanded.ex`, and **MUST** use the name the framework's
   own documentation uses for itself, in kebab-case.
 - You **MUST** name a repository that holds only a tool people run,
-  `<product>-<tool>`, such as `order-book-operator`, and **MUST
+  `<brand>-<product>-<tool>`, such as `acme-order-book-operator`, and **MUST
   NOT** add an extension, since a tool is run and not imported. The
   command-line tool lives in the home repository unless it needs its own
-  release cadence, and then it takes `<product>-cli`. A repository
-  that holds only a separately released worker takes `<product>-worker`
-  and one that holds only the server takes `<product>-server`. Any
+  release cadence, and then it takes `<brand>-<product>-cli`. A repository
+  that holds only a separately released worker takes `<brand>-<product>-worker`
+  and one that holds only the server takes `<brand>-<product>-server`. Any
   other tool **MUST NOT** be named `server`, `worker`, `cli`, `docs` or
   `website`, which this ADR keeps for the server, the worker, the command-line
   tool and the product's sites.
 - You **MUST** name an application that end users run, in a browser, on a
-  phone or on a desktop, `<product>-<platform>-app`, where `<platform>`
-  is `web`, `mobile` or `desktop`, such as `order-book-web-app`. You
-  **MUST NOT** use a bare `<product>-app`, since it does not say what
+  phone or on a desktop, `<brand>-<product>-<platform>-app`, where `<platform>`
+  is `web`, `mobile` or `desktop`, such as `acme-order-book-web-app`. You
+  **MUST NOT** use a bare `<brand>-<product>-app`, since it does not say what
   the application runs on and the platforms differ in packaging and release
   channel. A product that ships more than one application on a platform
   **MUST** add one word naming the audience before the platform in each of
-  them, such as `order-book-admin-web-app` next to
-  `order-book-customer-web-app`, and **MUST NOT** add it when it ships
+  them, such as `acme-order-book-admin-web-app` next to
+  `acme-order-book-customer-web-app`, and **MUST NOT** add it when it ships
   one application per platform. An application that already shipped under
   the plain name **MAY** keep it, since renaming breaks every reference to
   it, and only the applications added later take the audience word. An
@@ -170,10 +162,10 @@ new decision.
 - You **MAY** keep libraries in the home repository, each in its language
   workspace per [ADR#5842232571](../5842232571/README.md), and publish them
   from there under the package names below. You **SHOULD** move the Go library
-  to its own `<product>.go` repository before its first release,
+  to its own `<brand>-<product>.go` repository before its first release,
   because a Go import path names the repository and the directory, and a
   module under the home repository is imported as
-  `github.com/<org>/<product>/goworkspace/<module>`.
+  `github.com/<org>/<brand>-<product>/goworkspace/<module>`.
 - You **MUST** follow the pattern a host imposes on a repository it consumes,
   such as `terraform-provider-<name>` or `homebrew-<tap>`, and **MUST** fill
   its name slot with the full name, or with the closest form the host
@@ -181,17 +173,17 @@ new decision.
 - You **SHOULD** keep a product's documentation in the home repository's
   `docs/`, so it changes in the same pull request as the behavior it
   describes, and publish the documentation site from there. You **MAY** move
-  the site to `<product>-docs` only when it needs its own toolchain
+  the site to `<brand>-<product>-docs` only when it needs its own toolchain
   or owner, and **MUST** still keep the reference pages generated from the
   schemas in the home repository.
 - For a new site that spans the brand's products, you **SHOULD** name its
   repository for its canonical hostname. For example, the site repository
   `acme.example` can publish the product catalog and manuals while
-  `docs` holds the product named Docs. Sites already published from
+  `acme-docs` holds the product named Docs. Sites already published from
   `<brand>-docs` or `<brand>-website` **MAY** keep those names. Check existing
   allocations before assigning a product repository in the same organization.
   You **SHOULD** keep product marketing pages in the shared brand site. You
-  **MAY** give a product its own `<product>-website` repository, such
+  **MAY** give a product its own `<brand>-<product>-website` repository, such
   as for a product marketed on a domain of its own, and **MUST** use that name
   when you do.
 
@@ -342,13 +334,13 @@ table is added here before its first package is published.
 
 | Where                                        | Form                                                 |
 | -------------------------------------------- | ---------------------------------------------------- |
-| Home repository                              | `order-book`                                         |
-| Library repository                           | `order-book.<ext>`                                   |
-| Framework integration repository             | `order-book-<framework>.<ext>`                       |
+| Home repository                              | `acme-order-book`                                    |
+| Library repository                           | `acme-order-book.<ext>`                              |
+| Framework integration repository             | `acme-order-book-<framework>.<ext>`                  |
 | Command-line tool                            | `acme-order-book`                                    |
 | Server executable, image and chart           | `acme-order-book-server`                             |
 | Rust package, library and member directory   | `acme_order_book`                                    |
-| Go module                                    | `github.com/<org>/order-book.go`                     |
+| Go module                                    | `github.com/<org>/acme-order-book.go`                |
 | Go package                                   | `orderbook`                                          |
 | npm package                                  | `@acme/order-book`                                   |
 | Hex package and OTP application              | `acme_order_book`                                    |
@@ -380,7 +372,7 @@ table is added here before its first package is published.
   [ADR#6874603764](../6874603764/README.md) for a portfolio that uses
   separate roots for shared types and product APIs.
 - The Go module path ends with `/v<N>` from major version 2 on, as Go
-  requires, such as `github.com/<org>/order-book.go/v2`.
+  requires, such as `github.com/<org>/acme-order-book.go/v2`.
 - `<reverse-domain>` is the organization's domain reversed, such as
   `com.acme`.
 - A product **MUST** keep its database objects in its own SQL schema, with
@@ -392,8 +384,8 @@ table is added here before its first package is published.
 ## Consequences
 
 - A name tells a reader its product, its kind and its language: a
-  `.<ext>` suffix is imported, a `-server` suffix runs, the full name is the
-  command-line tool, and the product name alone is the home repository.
+  `.<ext>` suffix is imported, a `-server` suffix runs, and the plain name is
+  the home repository and the command-line tool.
 - A server keeps its name when it is rewritten in another language, and a
   library product gains a language by adding a repository, never by renaming
   one.
