@@ -138,7 +138,11 @@ schemas of its own.
    `db.trogonstack.com` and never with `trogondb.com`.
    An owner's packages **MUST** live in its own repository, **MUST** be
    published as its own module under `buf.build/trogonstack`, and
-   **MUST NOT** be added to trogon-proto. A module **MUST NOT** publish
+   **MUST NOT** be added to trogon-proto. The module **MUST** take the
+   repository's name, as trogon-proto already does, so the
+   `TrogonStack/atlas` repository publishes `buf.build/trogonstack/atlas`.
+   An owner has one repository and one module, so the two names never
+   need translating. A module **MUST NOT** publish
    a package outside its own root. Consumers that need several depend on
    several modules; the registry organization, not a monorepo, provides
    the single place to find them.
@@ -259,6 +263,10 @@ schemas of its own.
 - trogon-proto does not yet depend on `buf.build/googleapis/googleapis`;
   the first shared package that needs a `google.type` or `google.api`
   symbol adds the dependency rather than a local copy, per rule 7.
+- A consumer finds a module's source at the repository of the same
+  name. The import paths still start with the root, as in
+  `trogonatlas/api/v1alpha1/service.proto` inside
+  `buf.build/trogonstack/atlas`.
 - Promotion costs a deprecation cycle. That is the price of never
   breaking a published path, and it is paid rarely because rule 4 keeps
   product-specific types out of the shared root in the first place.
