@@ -93,10 +93,10 @@ new decision.
 - You **MUST** drop `<brand>-` from a repository name. A repository lives
   under the organization, whose name already says the brand, so
   `github.com/acme/order-book` is the home repository of `acme-order-book`.
-  Every name that leaves the organization, such as an executable, a package,
-  an image or a chart, keeps the full name. A repository that already
-  carries the brand **MAY** keep it, since renaming breaks every reference to
-  it.
+  Names that leave the organization, such as executables, packages, images
+  and charts, keep the full name, apart from the Go, npm and JVM package
+  exceptions above. A repository that already carries the brand **MAY** keep
+  it, since renaming breaks every reference to it.
 - You **MUST** name the product's home repository `<product>`. It
   holds the server when there is one, and the docs, the schemas per
   [ADR#4711775939](../4711775939/README.md), and anything else that is not
