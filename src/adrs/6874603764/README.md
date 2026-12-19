@@ -139,10 +139,11 @@ schemas of its own.
    An owner's packages **MUST** live in its own repository, **MUST** be
    published as its own module under `buf.build/trogonstack`, and
    **MUST NOT** be added to trogon-proto. The module **MUST** take the
-   repository's name, as trogon-proto already does. A product's schemas
-   live in its `<brand>-<product>` home repository per
-   [ADR#3545947886](../3545947886/README.md), so Atlas publishes
-   `buf.build/trogonstack/trogon-atlas`. An owner has one repository and
+   repository's name, as trogon-proto already does, so the `atlas`
+   repository publishes `buf.build/trogonstack/atlas`. The module name
+   follows the repository and not the root, so the module `atlas` holds the
+   `trogonatlas.` packages. Repository names drop the brand per
+   [ADR#3545947886](../3545947886/README.md). An owner has one repository and
    one module, so the two names never need translating. The repository
    name **MUST** also be a valid registry module name: lowercase letters,
    digits and hyphens, starting with a letter and not ending with a
@@ -272,7 +273,7 @@ schemas of its own.
 - A consumer finds a module's source at the repository of the same
   name. The import paths still start with the root, as in
   `trogonatlas/api/v1alpha1/service.proto` inside
-  `buf.build/trogonstack/trogon-atlas`.
+  `buf.build/trogonstack/atlas`.
 - Promotion costs a deprecation cycle. That is the price of never
   breaking a published path, and it is paid rarely because rule 4 keeps
   product-specific types out of the shared root in the first place.
