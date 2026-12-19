@@ -136,22 +136,18 @@ schemas of its own.
    [ADR#0184938998](../0184938998/README.md), whether or not a
    `trogon<name>` domain exists, so `trogondb.` pairs with
    `db.trogonstack.com` and never with `trogondb.com`.
-   An owner's packages **MUST** live in its own repository, **MUST** be
-   published as its own module under `buf.build/trogonstack`, and
-   **MUST NOT** be added to trogon-proto. The module **MUST** take the
-   repository's name, as trogon-proto already does. A product's schemas
-   live in its `<brand>-<product>` home repository per
-   [ADR#3545947886](../3545947886/README.md), so Atlas publishes
-   `buf.build/trogonstack/trogon-atlas`. An owner has one repository and
-   one module, so the two names never need translating. The repository
-   name **MUST** also be a valid registry module name: lowercase letters,
-   digits and hyphens, starting with a letter and not ending with a
-   hyphen. The registry cannot rename a module, so an owner whose
-   repository name fails this **MUST** rename the repository before its
-   first push. A module **MUST NOT** publish
-   a package outside its own root. Consumers that need several depend on
-   several modules; the registry organization, not a monorepo, provides
-   the single place to find them.
+
+   An owner's packages **MUST** live in its own repository,
+   `TrogonStack/<repo>`, and **MUST** be published as a single Buf module,
+   `buf.build/trogonstack/<repo>`. The module **MUST** use the repository
+   name `<repo>` verbatim. Owners **MUST NOT** add their packages to the
+   shared module. The module name **MUST** start with a lowercase letter,
+   contain only lowercase letters, digits and hyphens, and end with a
+   letter or digit. The registry cannot rename a module after the first
+   push. A module **MUST NOT** publish a package outside its own root.
+   Consumers can find all modules under the registry organization and
+   declare a dependency on each module they need.
+
 3. This ADR is the record of which root belongs to which owner. A new
    owner adds its root to rule 2 before publishing any package under it.
    A dedicated registry that enforces the allocation is deferred until
@@ -269,10 +265,10 @@ schemas of its own.
 - trogon-proto does not yet depend on `buf.build/googleapis/googleapis`;
   the first shared package that needs a `google.type` or `google.api`
   symbol adds the dependency rather than a local copy, per rule 7.
-- A consumer finds a module's source at the repository of the same
-  name. The import paths still start with the root, as in
-  `trogonatlas/api/v1alpha1/service.proto` inside
-  `buf.build/trogonstack/trogon-atlas`.
+- Consumers find the source of `buf.build/trogonstack/<repo>` in
+  `TrogonStack/<repo>`. Imports from that module use `<root>/<path>.proto`,
+  where `<root>` is the first segment of the Protobuf package name and
+  `<path>` is the file path under that root without the `.proto` extension.
 - Promotion costs a deprecation cycle. That is the price of never
   breaking a published path, and it is paid rarely because rule 4 keeps
   product-specific types out of the shared root in the first place.

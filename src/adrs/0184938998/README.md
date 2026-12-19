@@ -145,20 +145,23 @@ a compatibility plan before it can move.
 A product's Protobuf root **MUST** be `trogon` followed by the joined owner
 label, as in `trogonkv` and `trogonorderbook`. The shared root
 `trogon` is reserved for product-independent definitions. An npm SDK uses
-the publisher's scope and the product label. A schema owner publishes its Buf
-module under `buf.build/trogonstack`, named after the repository that holds
-the schemas per [ADR#6874603764](../6874603764/README.md). The table shows
-proposed coordinates for KV and an example feature that belongs to TrogonAI.
+the publisher's scope and the product label.
 
-| Surface                 | Standalone Trogon KV                 | Workflows inside TrogonAI                 |
-| ----------------------- | ------------------------------------ | ----------------------------------------- |
-| Product page            | `trogonstack.com/products/kv`        | `trogonstack.com/products/ai/workflows`   |
-| Docs                    | `developers.trogonstack.com/kv`      | `developers.trogonstack.com/ai/workflows` |
-| Cloud console           | `cloud.trogonstack.com/kv`           | `cloud.trogonstack.com/ai/workflows`      |
-| Public API              | `kv.trogonapis.com`                  | `ai.trogonapis.com`                       |
-| Stable Protobuf package | `trogonkv.v1`                        | `trogonai.workflows.v1`                   |
-| Example Buf module      | `buf.build/trogonstack/<repository>` | Part of the TrogonAI owner's module       |
-| Example npm SDK         | `@trogonstack/kv`                    | Part of the TrogonAI SDK                  |
+Schemas in `TrogonStack/<repo>` use the Buf module
+`buf.build/trogonstack/<repo>` per [ADR#6874603764](../6874603764/README.md).
+A feature uses its owner's module.
+
+The table shows proposed coordinates for KV and an example feature that
+belongs to TrogonAI.
+
+| Surface                 | Standalone Trogon KV            | Workflows inside TrogonAI                 |
+| ----------------------- | ------------------------------- | ----------------------------------------- |
+| Product page            | `trogonstack.com/products/kv`   | `trogonstack.com/products/ai/workflows`   |
+| Docs                    | `developers.trogonstack.com/kv` | `developers.trogonstack.com/ai/workflows` |
+| Cloud console           | `cloud.trogonstack.com/kv`      | `cloud.trogonstack.com/ai/workflows`      |
+| Public API              | `kv.trogonapis.com`             | `ai.trogonapis.com`                       |
+| Stable Protobuf package | `trogonkv.v1`                   | `trogonai.workflows.v1`                   |
+| Example npm SDK         | `@trogonstack/kv`               | Part of the TrogonAI SDK                  |
 
 The same rule gives a standalone editor a product page at
 `trogonstack.com/products/editor`. An editor inside TrogonAI belongs at
