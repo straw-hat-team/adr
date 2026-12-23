@@ -4,7 +4,7 @@ title: Human-Readable IDs
 state: Approved
 created: 2024-03-24
 category: Platform
-tags: [id]
+tags: [id, bounded-context, api-design]
 ---
 
 # Human-Readable IDs
@@ -21,6 +21,12 @@ That difficulty is exacerbated for Business Analysts dealing with massive
 amounts of data from different sources, needing to understand the data structure
 and relationships between resources. Or for developers without much experience
 working with the system or domain.
+
+The prefix convention establishes the resource type carried by an ID, but it
+does not establish where that type name is owned. The same resource type name
+can exist in separate bounded contexts with different meanings and lifecycles.
+A subdomain can also be realized by more than one bounded context, so it is not
+a reliable ID namespace.
 
 Polymorphic values are a common pattern where you need to fetch a resource by
 its ID without knowing the resource's type. Some APIs use a hash map to store
@@ -45,9 +51,27 @@ easily understandable.
 ## Resolution
 
 - You **MUST** use a human-readable ID as a single value to identify a resource.
-- You **MUST** include the resource type as a prefix in the ID.
-- You **MUST** `[resource type]_[resource id]` as the format for human-readable
-  IDs.
+- You **MUST** include the resource type as a prefix in the ID. The prefix is
+  allocated by the bounded context that owns the resource type. New prefixes
+  **SHOULD** be concise and no more than five lowercase ASCII characters. For
+  example, `invoice_...` should use `inv_...`. Existing published IDs remain
+  stable.
+- You **MUST** use `[resource type]_[resource id]` as the format for
+  human-readable IDs.
+- A resource type prefix **MUST** be unique within its owning bounded context.
+  The same prefix **MAY** be used in another bounded context when it names a
+  resource in that context's model. For example, Billing and Sales may both
+  issue an `inv_...` ID while retaining separate ownership.
+- A subdomain **MUST NOT** be treated as the ID namespace. It is a business
+  grouping that can span bounded contexts.
+- A bare ID **MUST** be interpreted in the context that owns its resource type.
+  Cross-context identity mapping is outside this ADR. Consumers **MUST NOT**
+  compare bare IDs from different bounded contexts as the same identity.
+- Tenant scope is outside this ADR. Tenant identity **MUST NOT** be added to
+  the prefix by this convention, and this ADR does not decide whether IDs are
+  unique across tenants or only within a tenant. A separate tenancy decision
+  that permits local ID reuse **MUST** define tenant as part of the key used to
+  resolve the ID.
 
 ## Links
 
