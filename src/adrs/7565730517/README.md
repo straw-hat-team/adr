@@ -11,23 +11,23 @@ category: Platform
 
 ## Context
 
-Currently, the volume and quality of logs—particularly Sentry errors—are
+Currently, the volume and quality of logs—particularly errors—are
 reducing the effectiveness of the tool for debugging and operations. Much of the
 logging noise stems from messages that do not require action, creating false
 alarms and distracting from actionable issues.
 
-### Error Reporting
+### Error Reporter
 
-Error Reporting tools (e.g., Sentry, Datadog Error, etc.) should be a
-high-signal tool. All logs sent to the error reporting tool must be actionable.
+Error Reporter should be a high-signal tool. All logs sent to Error Reporter
+must be actionable.
 
-- Do not log messages to the error reporting tool unless they require immediate
+- Do not log messages to Error Reporter unless they require immediate
   investigation or fixing. Use the regular logger module for informational or
   ignorable issues.
-- If an error issue is raised:
+- If an Error Reporter issue is raised:
   - Immediately assign it to yourself.
   - Fix it promptly. If unsure how to proceed, ask for help immediately.
-- The long-term goal is to have a silent Error Reporting tool.
+- The long-term goal is to have a silent Error Reporter.
 
 ### Logger
 
@@ -58,7 +58,7 @@ Treat `warning` the log level as an `400` error.
 
 ## Resolution
 
-- You `MUST NOT` log to the error reporting tool unless the issue is actionable
+- You `MUST NOT` log to Error Reporter unless the issue is actionable
   and needs fixing.
 - You `MUST` treat `error` logs as production issues to be fixed. You `SHOULD`
   validate log level usage as part of code reviews. PRs introducing `error` or
@@ -76,7 +76,7 @@ Treat `warning` the log level as an `400` error.
 
 ## Terminology
 
-### Error Reporter
+### Error Reporter definition
 
-An Error Reporter would be a service like [Sentry](https://sentry.io/),
+An Error Reporter could be [Sentry](https://sentry.io/) or
 [Datadog Error Tracking](https://www.datadoghq.com/product/error-tracking/).
