@@ -50,7 +50,8 @@ Protobuf roots as specified in [ADR#6874603764](../6874603764/README.md).
   **MUST** be a valid Java package segment and unique among owner labels
   after joining, so `order-book` and `orderbook` cannot be distinct owners.
   Record a new schema owner's label in [ADR#6874603764](../6874603764/README.md)
-  before publication.
+  before publication. The same allocation supplies the authorization
+  service prefix under [ADR#3086429157](../3086429157/README.md#authorization-service-prefixes).
   Check its derived names in the registries and DNS zones it will use.
   A product page or a feature by itself creates no requirement to publish a
   package, operate a service, or add a DNS record.

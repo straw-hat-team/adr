@@ -149,7 +149,7 @@ can refuse permissions that would never take effect.
 
 **Implication:** make permission the stable authorization term. Action
 describes the attempted application operation. Adopt dotted catalog names
-such as `docs.documents.get`; distinguish `get` from `list`, and map to
+such as `trogondocs.documents.get`; distinguish `get` from `list`, and map to
 SpiceDB's local names explicitly. Define roles as permission collections,
 not merely UI labels or identities. Preserve domain verbs when CRUD is
 insufficient. `get` and `list` are a proposed naming convention here;
@@ -296,15 +296,15 @@ permission identifiers use lowercase letters, numbers, and underscores
 within the documented identifier constraints; dotted GCP-style catalog
 names cannot be used directly as those identifiers.
 
-| Product contract        | SpiceDB representation                             |
-| ----------------------- | -------------------------------------------------- |
-| `docs.documents.get`    | Permission `get` on type `document`                |
-| `docs.documents.update` | Permission `update` on type `document`             |
-| Document Writer role    | Documented bundle of those permissions             |
-| Binding of that role    | Relationship writes, such as a `writer` assignment |
-| Group selector          | Subject relation, such as `group:finance#member`   |
-| Binding condition       | Caveat when its semantics fit the condition        |
-| Allow policy            | Product contract mapped to graph data and schema   |
+| Product contract              | SpiceDB representation                               |
+| ----------------------------- | ---------------------------------------------------- |
+| `trogondocs.documents.get`    | Permission `get` on type `trogondocs/document`       |
+| `trogondocs.documents.update` | Permission `update` on type `trogondocs/document`    |
+| Document Writer role          | Documented bundle of those permissions               |
+| Binding of that role          | Relationship writes, such as a `writer` assignment   |
+| Group selector                | Subject relation, such as `iam/group:finance#member` |
+| Binding condition             | Caveat when its semantics fit the condition          |
+| Allow policy                  | Product contract mapped to graph data and schema     |
 
 A GCP binding and a SpiceDB relationship are not universally one-to-one.
 GCP's grouping, resource attachment, conditions, role definitions, and
