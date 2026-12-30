@@ -46,32 +46,32 @@ an identity schema for every product.
   issued for that account. The caller and effective principal remain distinguishable.
   Example: A maintainer obtains short-lived credentials for `deployment-worker`.
 - **Resource**: The governed thing against which access is evaluated, identified by type
-  and ID. Example: `document:budget`
+  and ID. Example: `trogondocs/document:budget`
 - **Subject**: The participant referenced on the subject side of a SpiceDB relationship
   or check. A relationship subject may
   reference an individual resource or a set selected by a subject relation. Example:
-  `principal:alice`, `group:finance#member`
+  `iam/principal:alice`, `iam/group:finance#member`
 - **Action**: An operation the application attempts. Its authorization contract identifies
   the permissions and resources to check. Example: Updating a document's content.
 - **Permission**: A named authorization requirement for an operation or predicate on a
   resource type. SpiceDB implements it as a computed set of subjects. Example:
-  `docs.documents.update`, implemented as `permission update = writer`.
+  `trogondocs.documents.update`, implemented as `permission update = writer`.
 - **Relation**: A named, typed schema slot describing how a resource relates to subjects.
-  Example: `relation writer: principal`
+  Example: `relation writer: iam/principal`
 - **Relationship**: A stored fact filling a relation on a particular resource with a
   particular subject, optionally conditioned or expiring. Example:
-  `document:budget#writer@principal:alice`
+  `trogondocs/document:budget#writer@iam/principal:alice`
 - **Grant**: An access-conferring assignment, expressed through relationships and
   interpreted by permission expressions. Example: Assigning Alice as a document writer.
 - **Permission catalog**: The published list of every permission a product defines,
   with the metadata role editors and enforcement need. Example: The entry for
-  `docs.documents.get`.
+  `trogondocs.documents.get`.
 - **Role**: A named collection of permissions, following GCP's meaning. It is not an
-  assumable identity. Example: `roles/docs.documentReader` includes `docs.documents.get`.
+  assumable identity. Example: `roles/trogondocs.documentReader` includes `trogondocs.documents.get`.
 - **Basic role**: A broad, product-maintained role spanning every service, following GCP's
   meaning. Example: `roles/reader`.
 - **Predefined role**: A role the product creates and maintains for one service, granting
-  granular access. Example: `roles/docs.documentReader`.
+  granular access. Example: `roles/trogondocs.documentReader`.
 - **Custom role**: A role a customer defines by selecting permissions from the catalog,
   owned by an organization. Example: `organizations/acme/roles/docsAuditor`.
 - **Role binding**: An association of a role with one or more identity selectors on a
@@ -85,7 +85,7 @@ an identity schema for every product.
 - **Deny policy**: A resource's rules that block permissions for selected identities
   regardless of their roles, following GCP's meaning. A **limit** from
   [ADR#1917971986](../1917971986/README.md) is the product's deny mechanism. Example:
-  Deny `docs.documents.update` to everyone outside the finance group on the budget folder.
+  Deny `trogondocs.documents.update` to everyone outside the finance group on the budget folder.
 - **Principal access boundary policy**: GCP's separate mechanism, attached to a set of
   principals rather than a resource, that caps which resources those principals can
   reach. It can only block access. This ADR defines no product equivalent; the term
@@ -174,6 +174,57 @@ and the effective account's permissions on application resources. The
 identity or credential service authenticates callers and issues credentials;
 SpiceDB relationship writes alone do not switch identities or mint tokens.
 
+### Authorization service prefixes
+
+A product's authorization service prefix **MUST** be `trogon<product>`.
+Use the registered Protobuf root `trogon<product>.` without its trailing
+dot. Replace `<product>` with the [owner label](../0184938998/README.md)
+after removing hyphens. For example, `order-book` becomes `orderbook`,
+so the prefix is `trogonorderbook`.
+
+- Use the allocation in [ADR#6874603764](../6874603764/README.md) even
+  when the product has no Protobuf packages or runs its own SpiceDB
+  instance. One prefix belongs to one module across all repositories and
+  deployments. Several APIs served by that module share its prefix.
+- A product **MUST** register each additional independently owned module
+  as `<ownerLabel>-<moduleLabel>` in the same allocation list. Both
+  labels follow the owner label rules. Remove the hyphens from each
+  label to form `trogon<product><module>`. For example, `docs-search`
+  gives `trogondocssearch`, excluding a separate owner named `docssearch`.
+  A shared module needs its own allocation.
+- A repository move, display name change, API version or deployment split
+  **MUST NOT** change an allocation. Prefixes **MUST NOT** be reassigned.
+  Only the [private core](../6705650166/README.md#core) may choose a new
+  instance-local prefix. For published names, follow the
+  [migration rules](../6705650166/README.md#migrating-an-existing-prefix).
+
+The examples use hypothetical products Docs and Reports. For Docs,
+replace `<product>` with `docs`. The resulting `trogondocs` fills both
+`<prefix>` in the schema and `<service>` in the catalog.
+
+| Surface                   | Pattern                                 | Example                           |
+| ------------------------- | --------------------------------------- | --------------------------------- |
+| Protobuf root             | `trogon<product>.`                      | `trogondocs.`                     |
+| Protobuf package          | `trogon<product>.<version>`             | `trogondocs.v1`                   |
+| Authorization prefix      | `trogon<product>`                       | `trogondocs`                      |
+| Module directory          | `authz/<prefix>/`                       | `authz/trogondocs/`               |
+| SpiceDB definition        | `trogon<product>/<resource>`            | `trogondocs/document`             |
+| SpiceDB object            | `<prefix>/<resource>:<id>`              | `trogondocs/document:42`          |
+| Catalog service           | `service: <service>`                    | `service: trogondocs`             |
+| Catalog permission        | `<service>.<resourceCollection>.<verb>` | `trogondocs.documents.get`        |
+| Predefined role           | `roles/<service>.<roleName>`            | `roles/trogondocs.documentReader` |
+| Relation on the core role | `<prefix>_<resource_collection>_<verb>` | `trogondocs_documents_get`        |
+
+For the core role relation, convert the collection and verb to
+`snake_case` as [ADR#6705650166](../6705650166/README.md#custom-roles-are-data)
+requires. For example, `trogondocs.documentVersions.getIamPolicy` becomes
+`trogondocs_document_versions_get_iam_policy`.
+
+Reports can independently define `trogonreports/document`. A grant on
+`trogondocs/document:42` then identifies exactly one object even if
+`trogonreports/document:42` exists. Neither owner may claim
+`docs/document` or the shared root `trogon`.
+
 ### Naming rules
 
 - Schema definitions **SHOULD** use singular nouns. Definitions, relations,
@@ -189,14 +240,14 @@ SpiceDB relationship writes alone do not switch identities or mint tokens.
   `reader`, `writer`, `member`, `parent`. A relation **MUST NOT** be named
   `permission`, `action`, or `access` merely to avoid naming its meaning.
 - Public permission identifiers **MUST** follow GCP's
-  `<service>.<resourceCollection>.<verb>` form: `docs.documents.get`,
-  `docs.documents.list`, `docs.documents.create`, `docs.documents.update`,
-  `docs.documents.delete`. These names belong to the product's permission
+  `<service>.<resourceCollection>.<verb>` form: `trogondocs.documents.get`,
+  `trogondocs.documents.list`, `trogondocs.documents.create`, `trogondocs.documents.update`,
+  `trogondocs.documents.delete`. These names belong to the product's permission
   catalog, not Google's IAM registry. Each segment has its own casing:
-  - The service segment uses lowercase ASCII letters and digits only, starts
-    with a letter, such as `docs` or `accessapproval`. SpiceDB identifiers
-    must start with a letter, and the segment begins every relation name
-    derived from the catalog.
+  - The service segment **MUST** equal the
+    [allocated prefix](#authorization-service-prefixes) exactly. It starts
+    with a lowercase ASCII letter and contains only lowercase ASCII letters
+    and digits.
   - The collection segment follows Google's
     [AIP-122](https://google.aip.dev/122) collection identifiers: plural
     lowerCamelCase, such as `documents` or `documentVersions`. Use the
@@ -206,7 +257,7 @@ SpiceDB relationship writes alone do not switch identities or mint tokens.
     `getIamPolicy`. Use domain verbs such as `approve` or `dismiss` where
     they convey a different operation.
   - Catalog names **MUST NOT** contain underscores or hyphens.
-    `docs.document_versions.get` is wrong; `document_versions` is only a
+    `trogondocs.document_versions.get` is wrong; `document_versions` is only a
     valid local SpiceDB spelling.
 - Local SpiceDB operation permissions **SHOULD** be verbs: `get`, `list`,
   `create`, `update`, `delete`, `share`, `manage_members`. New names
@@ -221,8 +272,9 @@ SpiceDB relationship writes alone do not switch identities or mint tokens.
 - Products **MUST** record, in the permission catalog, the mapping from
   each catalog permission to its SpiceDB resource type, local permission
   name, and check target.
-  For example, `docs.documents.get` maps to `document#get` on the document;
-  `docs.documents.create` can map to `folder#create_document` on its parent.
+  For example, `trogondocs.documents.get` maps to `trogondocs/document#get`
+  on the document. `trogondocs.documents.create` can map to
+  `trogondocs/folder#create_document` on its parent.
   Dotted catalog names **MUST NOT** be passed as local SpiceDB identifiers.
   Compound GCP-style verbs, such as `getIamPolicy`, use a recorded local
   spelling such as `get_iam_policy`. Application action names and transport
@@ -248,7 +300,7 @@ Role names are [AIP-122](https://google.aip.dev/122) resource names:
 alternating collection and ID segments, where everything before `roles/`
 is the parent that owns the role. The name alone shows the role's scope:
 
-- **Global**: `roles/docs.documentReader` has no parent. The product owns
+- **Global**: `roles/trogondocs.documentReader` has no parent. The product owns
   it, exactly one exists, and it can be granted anywhere. Only basic and
   predefined roles are global.
 - **Per parent**: `organizations/acme/roles/docsAuditor` belongs to that
@@ -272,7 +324,7 @@ of basic roles in production.
 owns them and adds catalog permissions to them as the service grows, so
 holders keep working without customer action. Their role name and role ID
 are the same value. Role names are lowerCamelCase, such as
-`roles/docs.documentReader`. Removing a permission from a predefined role
+`roles/trogondocs.documentReader`. Removing a permission from a predefined role
 is a breaking change that **MUST** be announced.
 
 **Custom roles** bundle catalog permissions a customer selects, to enforce
@@ -335,7 +387,7 @@ Roles **MUST** contain only catalog permissions.
 
 Each catalog entry records:
 
-- **Name**: The catalog identifier, such as `docs.documents.approve`.
+- **Name**: The catalog identifier, such as `trogondocs.documents.approve`.
 - **Title and description**: What the permission allows, written for the
   people choosing permissions for a role.
 - **Custom role support level**: `SUPPORTED` means the permission works in
@@ -344,8 +396,8 @@ Each catalog entry records:
   omitted level does not mean supported. GCP's `TESTING` level is not
   used.
 - **Dependencies**: Other permissions this one is only effective with,
-  such as `docs.documents.setIamPolicy` needing
-  `docs.documents.getIamPolicy`. Role editors **SHOULD** warn when a role
+  such as `trogondocs.documents.setIamPolicy` needing
+  `trogondocs.documents.getIamPolicy`. Role editors **SHOULD** warn when a role
   includes one without the other.
 - **SpiceDB mapping**: The resource type, local permission name, and check
   target described in the naming rules.
@@ -396,26 +448,26 @@ the target and permission for each protected action.
 For example, this illustrative schema uses a unified principal type:
 
 ```text
-definition principal {}
+definition iam/principal {}
 
-definition group {
-    relation member: principal
+definition iam/group {
+    relation member: iam/principal
 }
 
-definition document {
-    relation reader: principal | group#member
-    relation writer: principal | group#member
+definition trogondocs/document {
+    relation reader: iam/principal | iam/group#member
+    relation writer: iam/principal | iam/group#member
 
     permission get = reader + writer
     permission update = writer
 }
 ```
 
-Writing `document:budget#writer@group:finance#member` assigns the finance
-group's members as writers. Checking `document:budget#update` for
-`principal:alice` asks whether Alice has effective update permission. A
-product can expose a Document Writer role containing `docs.documents.get`
-and `docs.documents.update`, with a binding mapped to the `writer` relation.
+Writing `trogondocs/document:budget#writer@iam/group:finance#member` assigns the finance
+group's members as writers. Checking `trogondocs/document:budget#update` for
+`iam/principal:alice` asks whether Alice has effective update permission. A
+product can expose a Document Writer role containing `trogondocs.documents.get`
+and `trogondocs.documents.update`, with a binding mapped to the `writer` relation.
 SpiceDB has no separate `role` declaration in this schema. The role's
 permission collection, stored relationship, and computed permission each
 describe a different concept. The example does not implement `list`,

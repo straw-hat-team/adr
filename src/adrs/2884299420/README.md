@@ -46,7 +46,10 @@ compiled schema.
 
 - A module's `catalog.yaml` **MUST** be a YAML mapping with the keys
   `service`, `permissions`, and `roles`. `service` **MUST** equal the
-  module prefix. `roles` **MAY** be empty.
+  [allocated module prefix](../3086429157/README.md#authorization-service-prefixes).
+  A [private core](../6705650166/README.md#core) uses its local prefix
+  with an empty `permissions` list and only basic roles, if any.
+  `roles` **MAY** be empty.
 - The file **MUST** validate against
   [`catalog.schema.json`](./references/catalog.schema.json), which
   describes the catalog and knows no enforcement engine, and **SHOULD**
@@ -64,48 +67,52 @@ compiled schema.
   underscores in `snake_case`, as
   [ADR#6705650166](../6705650166/README.md) defines, so it is not a field.
 
+For a product module, `<service>` is `trogon<product>`. The example
+uses `docs` for `<product>`, so `authz/trogondocs/catalog.yaml` declares
+`service: trogondocs`.
+
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/catalog.schema.json
-# Excerpt: the docs.documents.list and docs.documents.getIamPolicy entries are omitted.
-service: docs
+# Excerpt: the trogondocs.documents.list and trogondocs.documents.getIamPolicy entries are omitted.
+service: trogondocs
 permissions:
-  - name: docs.documents.get
+  - name: trogondocs.documents.get
     title: Get document
     description: Read a document's content and metadata.
     stage: GA
     customRolesSupportLevel: SUPPORTED
     annotations:
       docs.example.com/owner-team: documents
-      spicedb.trogonapis.com/resource-type: docs/document
+      spicedb.trogonapis.com/resource-type: trogondocs/document
       spicedb.trogonapis.com/permission: get
       spicedb.trogonapis.com/check-target: resource
-  - name: docs.documents.create
+  - name: trogondocs.documents.create
     title: Create document
     description: Create a document in a folder.
     stage: GA
     customRolesSupportLevel: SUPPORTED
     annotations:
-      spicedb.trogonapis.com/resource-type: docs/folder
+      spicedb.trogonapis.com/resource-type: trogondocs/folder
       spicedb.trogonapis.com/permission: create_document
       spicedb.trogonapis.com/check-target: parent
-  - name: docs.documents.setIamPolicy
+  - name: trogondocs.documents.setIamPolicy
     title: Set document allow policy
     description: Replace the role bindings on a document.
     stage: PREVIEW
     customRolesSupportLevel: NOT_SUPPORTED
-    dependencies: [docs.documents.getIamPolicy]
+    dependencies: [trogondocs.documents.getIamPolicy]
     annotations:
-      spicedb.trogonapis.com/resource-type: docs/document
+      spicedb.trogonapis.com/resource-type: trogondocs/document
       spicedb.trogonapis.com/permission: set_iam_policy
       spicedb.trogonapis.com/check-target: resource
 roles:
-  - name: roles/docs.documentReader
+  - name: roles/trogondocs.documentReader
     title: Document Reader
     description: Read documents and their metadata.
     stage: GA
     includedPermissions:
-      - docs.documents.get
-      - docs.documents.list
+      - trogondocs.documents.get
+      - trogondocs.documents.list
 ```
 
 ### Permissions
@@ -193,7 +200,7 @@ used. Only these keys exist under it, and
 defines them:
 
 - **`spicedb.trogonapis.com/resource-type`**: The SpiceDB definition the
-  application checks, such as `docs/document`.
+  application checks, such as `trogondocs/document`.
 - **`spicedb.trogonapis.com/permission`**: The permission on that definition,
   such as `get`.
 - **`spicedb.trogonapis.com/check-target`**: `resource` when the check runs on
@@ -256,6 +263,13 @@ CI **MUST** fail the composer and every service pull request when any of
 these does not hold:
 
 - Every module file validates against `catalog.schema.json`.
+- Before merging catalogs, each `service` matches the owner and module
+  verified by the [module ownership checks](../6705650166/README.md#checking-module-ownership).
+  JSON Schema checks the spelling only. Two modules claiming the same
+  `service` fail even when their permission and role names are disjoint.
+- Every permission and predefined role uses that exact `service` segment.
+  For example, `roles/docs.reader` fails for `service: trogondocs`.
+  [Basic roles](#basic-roles) retain their unqualified names.
 - Every `name` is unique across the product catalog.
 - Every `title` is at most 100 bytes and every `description` at most 300
   bytes in UTF-8. The JSON Schema bounds characters, not bytes, so this
@@ -271,14 +285,17 @@ these does not hold:
 
 - Every module file validates, on its own, against
   `spicedb-catalog.schema.json`.
+- Each generated relation and binding permission uses the full service
+  prefix, is unique within its definition and fits the 64-character limit.
 - Every permission has a relation in the module's
   `<prefix>_role_permissions` partial and a permission in its
   `<prefix>_role_binding_permissions` partial, and each such relation and
   permission has a catalog entry. The catalog and the schema list the
   same permissions.
-- Every `spicedb.trogonapis.com/resource-type` is a definition in the
-  compiled schema, and its `spicedb.trogonapis.com/permission` is a
-  permission on it.
+- Every `spicedb.trogonapis.com/resource-type` names a definition the
+  module may reference under [ADR#6705650166](../6705650166/README.md#modules).
+  Its `spicedb.trogonapis.com/permission` exists on that definition in the
+  compiled schema.
 
 zed validates the schema, not the catalog, so these checks are a separate
 tool run by the same CI job.
@@ -288,6 +305,9 @@ tool run by the same CI job.
 Changes follow expand and contract, as schema changes do in
 [ADR#6705650166](../6705650166/README.md):
 
+- Follow [Changing a service prefix](#changing-a-service-prefix) when a
+  published prefix changes. Never rename a permission or predefined role
+  in place.
 - Add a permission's catalog entry and its schema relations in the same
   pull request. Add it to roles only once it is deployed.
 - A published permission's meaning **MUST NOT** change. Add a new
@@ -295,6 +315,28 @@ Changes follow expand and contract, as schema changes do in
 - Lowering `customRolesSupportLevel` stops role editors from offering the
   permission; custom roles that already include it keep it. The change
   **MUST** be announced.
+
+### Changing a service prefix
+
+During a [prefix migration](../6705650166/README.md#migrating-an-existing-prefix),
+the old and new modules coexist. Each predefined role **MUST** contain
+only its own module's permissions throughout the migration.
+
+1. Deploy the replacement permissions. Create equivalent predefined
+   roles in the new module, preserving disabled state. For example,
+   `roles/<oldService>.documentReader` keeps `<oldService>.documents.get`
+   and `roles/<newService>.documentReader` includes `<newService>.documents.get`.
+2. Each module contributes its own permissions to basic roles. Customers
+   update their own custom roles. Keep the old permissions available to
+   existing callers through cutover.
+3. Under the migration's write controls, map each predefined role binding
+   to the replacement role on the corresponding resource. Preserve
+   principals, conditions and expirations. Apply revocations to both
+   bindings while the two models coexist.
+4. Follow the deprecation and notice rules for [predefined roles](#retiring-a-predefined-role)
+   and [permissions](#retiring-a-permission). Complete their retirement
+   only after cutover. Removing old bindings and basic role contributions
+   **MUST NOT** remove their replacements.
 
 ### Retiring a permission
 
@@ -304,9 +346,10 @@ starts:
 1. **Deprecate.** Set `stage: DEPRECATED` and
    `customRolesSupportLevel: NOT_SUPPORTED`, so role editors stop
    offering it. The description **MUST** name the replacement, if any.
-   Add the replacement to the predefined roles that include the old
-   permission. Announce the retirement date; products **MUST** document
-   the minimum notice they give.
+   For a replacement in the same module, add it to the predefined roles
+   that include the old permission. For a [prefix change](#changing-a-service-prefix),
+   bind the replacement roles in the new module instead. Announce the
+   retirement date. Products **MUST** document the minimum notice they give.
 2. **Stop checking.** Move every check to the replacement, or drop it.
    From this point the permission grants nothing, wherever it is held.
 3. **Remove it from roles.** On or after the announced date, remove it

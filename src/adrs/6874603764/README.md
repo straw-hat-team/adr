@@ -124,15 +124,27 @@ schemas of its own.
    and ship in the `buf.build/trogonstack/trogon-proto` module. Products
    **MUST NOT** define packages under `trogon.`, and `trogon.<product>.`
    is forbidden for any product name.
-2. Every product or tool that publishes its own schemas, called an
-   owner here, **MUST** form its root by appending the joined owner label
-   from [ADR#0184938998](../0184938998/README.md) to `trogon`. For example,
-   the DNS label `order-book` produces `trogonorderbook.v1`. Ownership of a
-   matching domain is optional. The current
-   roots are `trogondb.`, `trogonkv.`, `trogonstream.`, `trogonlang.`,
-   `trogonos.`, `trogonbrowser.`, `trogonai.`, `trogoncloud.` for the
-   hosted control plane, and `trogonatlas.` for Atlas. Every owner
-   renders its DNS identifiers under `<name>.trogonstack.com` per
+2. Every product or tool that publishes its own schemas **MUST** use
+   the root `trogon<product>.`. Replace `<product>` with the registered
+   owner label from [ADR#0184938998](../0184938998/README.md) after
+   removing hyphens. For example, the label `order-book` gives the root
+   `trogonorderbook.`. With `<version>` set to `v1`, the package pattern
+   `trogon<product>.<version>` becomes `trogonorderbook.v1`. Ownership of
+   a matching domain is optional.
+
+   | Owner                | Owner label | Root             |
+   | -------------------- | ----------- | ---------------- |
+   | DB                   | `db`        | `trogondb.`      |
+   | KV                   | `kv`        | `trogonkv.`      |
+   | Stream               | `stream`    | `trogonstream.`  |
+   | Lang                 | `lang`      | `trogonlang.`    |
+   | OS                   | `os`        | `trogonos.`      |
+   | Browser              | `browser`   | `trogonbrowser.` |
+   | AI                   | `ai`        | `trogonai.`      |
+   | Hosted control plane | `cloud`     | `trogoncloud.`   |
+   | Atlas                | `atlas`     | `trogonatlas.`   |
+
+   Every owner renders its DNS identifiers under `<name>.trogonstack.com` per
    [ADR#0184938998](../0184938998/README.md), whether or not a
    `trogon<name>` domain exists, so `trogondb.` pairs with
    `db.trogonstack.com` and never with `trogondb.com`.
@@ -148,10 +160,15 @@ schemas of its own.
    Consumers can find all modules under the registry organization and
    declare a dependency on each module they need.
 
-3. This ADR is the record of which root belongs to which owner. A new
-   owner adds its root to rule 2 before publishing any package under it.
-   A dedicated registry that enforces the allocation is deferred until
-   the number of owners makes a document insufficient.
+3. This ADR records the allocations for both Protobuf roots and
+   [authorization service prefixes](../3086429157/README.md#authorization-service-prefixes).
+   Before publication, record the owner, original label and resulting root
+   in rule 2. For a separately owned authorization module, include the
+   module label alongside the product label in the same row. Preserve
+   retired rows and mark them retired. A new row **MUST NOT** duplicate
+   any existing root after joining the labels. The same owner uses one
+   row for both purposes. An authorization allocation alone requires no
+   Protobuf package or Buf publication.
 4. A package qualifies for `trogon.` only when all of the following
    hold: it is used or clearly reusable by two or more products, or it
    implements a platform-wide decision (annotations per

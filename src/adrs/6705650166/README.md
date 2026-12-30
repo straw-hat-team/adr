@@ -68,11 +68,12 @@ single in-cluster writer that runs before the code that depends on it.
 
 A module is the part of the model one service owns.
 
-- A module **MUST** live in `authz/<prefix>/`, where `<prefix>` is the
-  service segment of its catalog names: `docs.documents.get` belongs to
-  the `docs` module.
+- A module **MUST** live in `authz/<prefix>/`. Replace `<prefix>` with
+  the [authorization service prefix](../3086429157/README.md#authorization-service-prefixes).
+  For a product module the path is `authz/trogon<product>/`. For example,
+  `<product>` set to `docs` gives `authz/trogondocs/`.
 - Every definition in a module **MUST** be named `<prefix>/<resource>`,
-  with a singular `snake_case` resource, such as `docs/document`. A module
+  with a singular `snake_case` resource, such as `trogondocs/document`. A module
   **MUST NOT** define anything outside its prefix.
 - A module directory **MUST** be flat and hold only `.zed` files,
   `catalog.yaml`, and zed validation files.
@@ -109,9 +110,15 @@ prescribe it.
 - The core **MUST** live in `authz/<core prefix>/` and follows the module
   rules except that its owner is the platform team that owns the SpiceDB
   instance.
-- The core prefix is the owner's choice. `iam` in this ADR's examples is
-  illustrative, not required, and so are the other definition names in
-  the examples.
+- Each composer has one core. Its owner **MAY** choose an instance-local
+  prefix such as `iam` when the core publishes no permissions or predefined
+  roles and stays private to that instance. Its catalog still uses the
+  chosen prefix as `service` and may declare basic roles. A local prefix
+  **MUST NOT** equal `gen` or start with `trogon`.
+- A core that publishes service permissions or predefined roles, or ships
+  as a reusable module, **MUST** use an allocated prefix. When combining
+  two instances, reconcile their core types and object IDs under one core
+  before importing any relationships.
 - `authz/root.zed` **MUST** import the core and each module's
   `module.zed`, and nothing else.
 
@@ -127,9 +134,9 @@ permission on the core role binding:
   `<prefix>_role_binding_permissions`. The core definitions spread each
   module's partials.
 - The relation for a catalog permission **MUST** be its catalog name in
-  `snake_case` with dots replaced by underscores: `docs.documents.get` is
-  `docs_documents_get`, and `docs.documentVersions.get` is
-  `docs_document_versions_get`. The result **MUST** fit SpiceDB's
+  `snake_case` with dots replaced by underscores: `trogondocs.documents.get` is
+  `trogondocs_documents_get`, and `trogondocs.documentVersions.get` is
+  `trogondocs_document_versions_get`. The result **MUST** fit SpiceDB's
   identifier limit of 64 characters.
 - Composition **MUST** fail when two modules claim the same relation.
   `zed validate` reports the duplicate; `zed schema compile` does not, so
@@ -142,45 +149,59 @@ authz
 │   └── schema.zed      # compiled, committed, checked by CI
 ├── iam
 │   ├── principal.zed
-│   ├── role.zed        # definition iam/role { ...docs_role_permissions }
+│   ├── role.zed        # definition iam/role { ...trogondocs_role_permissions }
 │   └── role_binding.zed
-└── docs
+└── trogondocs
     ├── module.zed      # imports role.zed and document.zed
-    ├── role.zed        # partial docs_role_permissions, docs_role_binding_permissions
-    ├── document.zed    # definition docs/document { permission get = ... }
+    ├── role.zed        # partial trogondocs_role_permissions, trogondocs_role_binding_permissions
+    ├── document.zed    # definition trogondocs/document { permission get = ... }
     ├── catalog.yaml
     └── validation.yaml # schemaFile: "../root.zed"
 ```
 
+In this example, the core role declares `relation disabled: iam/principal:*`.
+The binding checks the role's computed permissions so a disabled role
+grants nothing. Each helper includes the full catalog relation name.
+
 ```zed
-// authz/docs/role.zed
+// authz/trogondocs/role.zed
 use partial
 
-partial docs_role_permissions {
-    relation docs_documents_get: iam/principal:*
-    relation docs_documents_update: iam/principal:*
+partial trogondocs_role_permissions {
+    relation trogondocs_documents_get: iam/principal:*
+    relation trogondocs_documents_update: iam/principal:*
+
+    permission has_trogondocs_documents_get = trogondocs_documents_get - disabled
+    permission has_trogondocs_documents_update = trogondocs_documents_update - disabled
 }
 
-partial docs_role_binding_permissions {
-    permission docs_documents_get = principal & role->docs_documents_get
-    permission docs_documents_update = principal & role->docs_documents_update
+partial trogondocs_role_binding_permissions {
+    permission trogondocs_documents_get = principal & role->has_trogondocs_documents_get
+    permission trogondocs_documents_update = principal & role->has_trogondocs_documents_update
 }
 ```
 
 ```zed
-// authz/docs/document.zed
-definition docs/document {
+// authz/trogondocs/document.zed
+definition trogondocs/document {
     relation binding: iam/role_binding
 
-    permission get = binding->docs_documents_get
-    permission update = binding->docs_documents_update
+    permission get = binding->trogondocs_documents_get
+    permission update = binding->trogondocs_documents_update
 }
 ```
 
-Writing `iam/role:document_reader#docs_documents_get@iam/principal:*` puts
-the permission in the role. Binding that role to Alice on the budget
-document lets `docs/document:budget#get` succeed for her and
-`docs/document:budget#update` fail. A new custom role is new relationship
+The role `roles/trogondocs.documentReader` uses the
+[encoded object ID](../2884299420/README.md#spicedb-annotations).
+Writing the following relationship puts the permission in the role.
+
+```text
+iam/role:cm9sZXMvdHJvZ29uZG9jcy5kb2N1bWVudFJlYWRlcg#trogondocs_documents_get@iam/principal:*
+```
+
+Binding that role to Alice on the budget
+document lets `trogondocs/document:budget#get` succeed for her and
+`trogondocs/document:budget#update` fail. A new custom role is new relationship
 data, with no schema change. The example omits the resource hierarchy.
 
 ### Composer
@@ -203,14 +224,35 @@ Exactly one repository composes the model for each SpiceDB instance.
 
   ```toml
   # authz/deps.toml
-  [docs]
+  [trogondocs]
   repository = "https://github.com/acme/docs"
-  path = "authz/docs"
+  path = "authz/trogondocs"
   branch = "main"
   ```
 
 - Products that must not share access data **MUST** use separate SpiceDB
   instances, each with its own composer.
+
+### Checking module ownership
+
+Service and composer CI **MUST** check the
+[allocation](../3086429157/README.md#authorization-service-prefixes)
+before fetching modules into `authz/` or merging their catalogs.
+
+- Check the source owner against a pinned revision of the allocation
+  list. Recompute the prefix from the registered labels and require an
+  exact match. Reject aliases and unallocated prefixes except for the
+  [private core](#core) and [existing names](#migrating-an-existing-prefix).
+- Reject a second claim on the same prefix, even if the two modules define
+  different resources. Otherwise the second fetch can overwrite the first
+  directory. A service testing a change replaces its own pinned copy.
+- For a dependency, the `deps.toml` key, locked source and path must
+  identify that module. After fetching, verify its directory, definitions,
+  partials and [catalog](../2884299420/README.md#checks) against the claim.
+  Apply the same checks to local sources, including the sole core.
+- Reject generated names that collide or exceed SpiceDB's identifier
+  limits. Never truncate a prefix to make a name fit. Choose a shorter
+  label before allocation or shorten the unpublished resource or verb.
 
 ### Changing a module
 
@@ -230,6 +272,31 @@ permission and deploy it before any code uses it. Remove one only after no
 deployed code uses it and its relationships are deleted. SpiceDB rejects a
 write that removes a relation still holding relationships, which is a
 backstop, not the process.
+
+### Migrating an existing prefix
+
+A published short prefix **MAY** remain only for its existing owner and
+instance. Record the owner, prefix and deployed revision in the composer's
+`authz/README.md`. CI **MUST** restrict this exception to the recorded
+source and existing names. Migrate before combining conflicting models.
+
+1. Allocate the new prefix. Deploy new definitions and catalog entries
+   alongside the old ones. Keep existing names and meanings intact.
+   Prepare roles under the [catalog rules for prefix changes](../2884299420/README.md#changing-a-service-prefix).
+2. Before copying relationships, the operator **MUST** either block
+   authorization writes through an atomic cutover or start synchronizing
+   both models. Map resource and subject types, encoded role IDs and
+   bindings. Preserve conditions and expirations.
+3. Compare grants, denials and revocations on both paths before moving
+   callers. A mismatch blocks cutover. A successful comparison **MUST NOT**
+   end synchronization. A revocation accepted on either path **MUST**
+   take effect on both. Retrying the copy **MUST NOT** restore a revoked
+   grant.
+4. Move all readers and writers to the new prefix. Reject writes to the
+   old prefix and drain in-flight changes. Verify both models still agree
+   before ending synchronization or resuming writes. Then retire old
+   catalog entries and remove old relationships before removing the
+   schema they reference. Keep the old prefix reserved.
 
 ### Deployment
 
@@ -258,11 +325,12 @@ backstop, not the process.
   stage that verifies instead of writing: it reads the live schema and
   fails unless every definition, relation, and permission the release's
   module declares is present with the same type or expression. That
-  includes what its partials contribute to the core role and role binding,
-  which are found by the `<prefix>_` name. Additions the release does not
-  know about **MUST NOT** fail the check, so an older release can still
-  roll back onto a newer schema. The service's `app/` stage depends on it, so code never
-  runs ahead of its schema.
+  covers every member its partials add to the core role and role binding,
+  including helper permissions such as `has_trogondocs_documents_get`.
+  Additions the release does not know about **MUST NOT** fail the check,
+  so an older release can still roll back onto a newer schema. The
+  service's `app/` stage depends on it, so code never runs ahead of its
+  schema.
 - Services **MUST** write relationships only for definitions under their
   own prefix. Relationships on core definitions, including roles and role
   bindings, **MUST** go through the core owner's API.
