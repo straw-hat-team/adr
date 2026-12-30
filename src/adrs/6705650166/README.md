@@ -68,10 +68,10 @@ single in-cluster writer that runs before the code that depends on it.
 
 A module is the part of the model one service owns.
 
-- A module **MUST** live in `authz/<prefix>/`. Use the
-  [authorization service prefix](../3086429157/README.md#authorization-service-prefixes)
-  for both the directory and the catalog service. For example,
-  `trogondocs.documents.get` belongs to `authz/trogondocs/`.
+- A module **MUST** live in `authz/<prefix>/`. Replace `<prefix>` with
+  the [authorization service prefix](../3086429157/README.md#authorization-service-prefixes).
+  For a product module the path is `authz/trogon<product>/`. For example,
+  `<product>` set to `docs` gives `authz/trogondocs/`.
 - Every definition in a module **MUST** be named `<prefix>/<resource>`,
   with a singular `snake_case` resource, such as `trogondocs/document`. A module
   **MUST NOT** define anything outside its prefix.

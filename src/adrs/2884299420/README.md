@@ -67,6 +67,10 @@ compiled schema.
   underscores in `snake_case`, as
   [ADR#6705650166](../6705650166/README.md) defines, so it is not a field.
 
+For a product module, `<service>` is `trogon<product>`. The example
+uses `docs` for `<product>`, so `authz/trogondocs/catalog.yaml` declares
+`service: trogondocs`.
+
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/straw-hat-team/adr/main/src/adrs/2884299420/references/catalog.schema.json
 # Excerpt: the trogondocs.documents.list and trogondocs.documents.getIamPolicy entries are omitted.

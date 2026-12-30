@@ -143,8 +143,10 @@ redirects people to `developers.trogonstack.com`. An owner label **MUST NOT** ta
 existing or reserved service name. An endpoint already used by clients needs
 a compatibility plan before it can move.
 
-A product's Protobuf root **MUST** be `trogon` followed by the joined owner
-label, as in `trogonkv` and `trogonorderbook`. The shared root
+A product's Protobuf root **MUST** follow `trogon<product>.`. Replace
+`<product>` with the owner label after removing hyphens. For example,
+`order-book` gives the root `trogonorderbook.` and the authorization
+service prefix `trogonorderbook`. The shared root
 `trogon` is reserved for product-independent definitions. An npm SDK uses
 the publisher's scope and the product label.
 

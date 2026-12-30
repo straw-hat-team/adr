@@ -124,11 +124,13 @@ schemas of its own.
    and ship in the `buf.build/trogonstack/trogon-proto` module. Products
    **MUST NOT** define packages under `trogon.`, and `trogon.<product>.`
    is forbidden for any product name.
-2. Every product or tool that publishes its own schemas, called an
-   owner here, **MUST** form its root by appending the joined owner label
-   from [ADR#0184938998](../0184938998/README.md) to `trogon`. For example,
-   the DNS label `order-book` produces `trogonorderbook.v1`. Ownership of a
-   matching domain is optional.
+2. Every product or tool that publishes its own schemas **MUST** use
+   the root `trogon<product>.`. Replace `<product>` with the registered
+   owner label from [ADR#0184938998](../0184938998/README.md) after
+   removing hyphens. For example, the label `order-book` gives the root
+   `trogonorderbook.`. With `<version>` set to `v1`, the package pattern
+   `trogon<product>.<version>` becomes `trogonorderbook.v1`. Ownership of
+   a matching domain is optional.
 
    | Owner                | Owner label | Root             |
    | -------------------- | ----------- | ---------------- |

@@ -176,38 +176,49 @@ SpiceDB relationship writes alone do not switch identities or mint tokens.
 
 ### Authorization service prefixes
 
-Suppose two products, Docs and Reports, both define a `document`. If both
-use `docs/document`, a relationship on `docs/document:42` cannot identify
-which product owns the object once the schemas share a SpiceDB instance.
-These examples illustrate the rule without allocating either name.
+A product's authorization service prefix **MUST** be `trogon<product>`.
+Use the registered Protobuf root `trogon<product>.` without its trailing
+dot. Replace `<product>` with the [owner label](../0184938998/README.md)
+after removing hyphens. For example, `order-book` becomes `orderbook`,
+so the prefix is `trogonorderbook`.
 
-- A product's authorization service prefix **MUST** be its allocated
-  Protobuf root without the trailing dot. Join the owner label from
-  [ADR#0184938998](../0184938998/README.md) by removing hyphens and prepend
-  `trogon`. Use the allocation in rules 2 and 3 of
-  [ADR#6874603764](../6874603764/README.md) even when the product has no
-  Protobuf packages or runs its own SpiceDB instance.
-- One prefix belongs to one module across all repositories and deployments.
-  Several APIs served by that module share its prefix. A product with
-  additional independently owned modules **MUST** register each
-  `<owner>-<module>` in the same allocation list before using it. Apply
-  the owner label syntax to each module label. For example, a hypothetical
-  `docs-search` would claim `trogondocssearch` and exclude a separate
-  owner named `docssearch`. A shared module needs its own allocation.
+- Use the allocation in [ADR#6874603764](../6874603764/README.md) even
+  when the product has no Protobuf packages or runs its own SpiceDB
+  instance. One prefix belongs to one module across all repositories and
+  deployments. Several APIs served by that module share its prefix.
+- A product **MUST** register each additional independently owned module
+  as `<ownerLabel>-<moduleLabel>` in the same allocation list. Both
+  labels follow the owner label rules. Remove the hyphens from each
+  label to form `trogon<product><module>`. For example, `docs-search`
+  gives `trogondocssearch`, excluding a separate owner named `docssearch`.
+  A shared module needs its own allocation.
 - A repository move, display name change, API version or deployment split
   **MUST NOT** change an allocation. Prefixes **MUST NOT** be reassigned.
   Only the [private core](../6705650166/README.md#core) may choose a new
   instance-local prefix. For published names, follow the
   [migration rules](../6705650166/README.md#migrating-an-existing-prefix).
 
-| Surface                    | Hypothetical Docs example            |
-| -------------------------- | ------------------------------------ |
-| Owner label and root       | `docs` and `trogondocs.`             |
-| Module and catalog service | `authz/trogondocs/` and `trogondocs` |
-| SpiceDB definition         | `trogondocs/document`                |
-| Catalog permission         | `trogondocs.documents.get`           |
-| Predefined role            | `roles/trogondocs.documentReader`    |
-| Relation on the core role  | `trogondocs_documents_get`           |
+The examples use hypothetical products Docs and Reports. For Docs,
+replace `<product>` with `docs`. The resulting `trogondocs` fills both
+`<prefix>` in the schema and `<service>` in the catalog.
+
+| Surface                   | Pattern                                 | Example                           |
+| ------------------------- | --------------------------------------- | --------------------------------- |
+| Protobuf root             | `trogon<product>.`                      | `trogondocs.`                     |
+| Protobuf package          | `trogon<product>.<version>`             | `trogondocs.v1`                   |
+| Authorization prefix      | `trogon<product>`                       | `trogondocs`                      |
+| Module directory          | `authz/<prefix>/`                       | `authz/trogondocs/`               |
+| SpiceDB definition        | `trogon<product>/<resource>`            | `trogondocs/document`             |
+| SpiceDB object            | `<prefix>/<resource>:<id>`              | `trogondocs/document:42`          |
+| Catalog service           | `service: <service>`                    | `service: trogondocs`             |
+| Catalog permission        | `<service>.<resourceCollection>.<verb>` | `trogondocs.documents.get`        |
+| Predefined role           | `roles/<service>.<roleName>`            | `roles/trogondocs.documentReader` |
+| Relation on the core role | `<prefix>_<resource_collection>_<verb>` | `trogondocs_documents_get`        |
+
+For the core role relation, convert the collection and verb to
+`snake_case` as [ADR#6705650166](../6705650166/README.md#custom-roles-are-data)
+requires. For example, `trogondocs.documentVersions.getIamPolicy` becomes
+`trogondocs_document_versions_get_iam_policy`.
 
 Reports can independently define `trogonreports/document`. A grant on
 `trogondocs/document:42` then identifies exactly one object even if
