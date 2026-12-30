@@ -282,14 +282,21 @@ source and existing names. Migrate before combining conflicting models.
 
 1. Allocate the new prefix. Deploy new definitions and catalog entries
    alongside the old ones. Keep existing names and meanings intact.
-2. Map resource and subject types, encoded role IDs and bindings. Preserve
-   conditions and expirations. Synchronize writes and revocations during
-   the copy. Customers must update their own custom roles. Compare grants,
-   denials and revocations on both paths before moving callers. A mismatch
-   blocks cutover.
-3. Migrate callers and follow the [catalog retirement rules](../2884299420/README.md#changing-the-catalog).
-   Remove old relationships before removing the schema they reference.
-   Keep the old prefix reserved.
+   Prepare roles under the [catalog rules for prefix changes](../2884299420/README.md#changing-a-service-prefix).
+2. Before copying relationships, the operator **MUST** either block
+   authorization writes through an atomic cutover or start synchronizing
+   both models. Map resource and subject types, encoded role IDs and
+   bindings. Preserve conditions and expirations.
+3. Compare grants, denials and revocations on both paths before moving
+   callers. A mismatch blocks cutover. A successful comparison **MUST NOT**
+   end synchronization. A revocation accepted on either path **MUST**
+   take effect on both. Retrying the copy **MUST NOT** restore a revoked
+   grant.
+4. Move all readers and writers to the new prefix. Reject writes to the
+   old prefix and drain in-flight changes. Verify both models still agree
+   before ending synchronization or resuming writes. Then retire old
+   catalog entries and remove old relationships before removing the
+   schema they reference. Keep the old prefix reserved.
 
 ### Deployment
 
