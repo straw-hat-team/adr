@@ -87,17 +87,70 @@ the version and inputs without copying the namespace into every event.
   `("a/b", "c")` and `("a", "b/c")` into `a/b/c`. Prefixing each value
   with its byte length keeps those keys distinct.
 
+### Define the rules with `trogon-proto`
+
+Import `trogon/uuid/v1/options.proto` in the service's schema. The report
+sets a default namespace for all versions. The run sets its namespace
+on V1 alone. A namespace in `format` takes precedence over the enum
+default. Both rules use the existing
+[UUID options](https://github.com/TrogonStack/trogon-proto/blob/e17274f8109f90cfc52526167087ba2ebda4776d/proto/trogon/uuid/v1/options.proto#L10-L55).
+
+```protobuf
+syntax = "proto3";
+package example.reports.v1;
+
+import "trogon/uuid/v1/options.proto";
+
+enum ReportIdentityVersion {
+  option (trogon.uuid.v1.enum).namespace = { dns: "reports.example" };
+
+  REPORT_IDENTITY_VERSION_UNSPECIFIED = 0;
+  REPORT_IDENTITY_VERSION_V1 = 1 [
+    (trogon.uuid.v1.enum_value).format = { template: "{key}" }
+  ];
+}
+
+message ReportIdentity {
+  string id = 1;
+  string key = 2;
+  ReportIdentityVersion version = 3;
+}
+
+enum ReportRunIdentityVersion {
+  REPORT_RUN_IDENTITY_VERSION_UNSPECIFIED = 0;
+  REPORT_RUN_IDENTITY_VERSION_V1 = 1 [
+    (trogon.uuid.v1.enum_value).format = {
+      namespace: { dns: "reports.example" }
+      template: "{report_id}/{business_date}"
+    }
+  ];
+}
+
+message ReportRunIdentity {
+  string id = 1;
+  string report_id = 2;
+  string business_date = 3;
+  ReportRunIdentityVersion version = 4;
+}
+```
+
+With `--trogon_opt=language=rust,features=uuid`, `protoc-gen-trogon`
+generates a `uuid5` method and an input type for each V1 rule. The
+generator uses the exact enum value name to derive the
+[effective namespace](./references/identity-and-filtering.md#what-changes-a-trogon-uuid).
+The report and run therefore have different namespaces even though both
+use `reports.example` and version number `1`. Preserve the spelling of
+published enum values.
+
 ### Name the inputs in event data
 
-These JSON examples show the identity fields of events in workspace
-`ws_north`. The workspace scopes both IDs and travels in the envelope.
-Both examples use the [versioned namespace calculation](./references/identity-and-filtering.md#what-changes-a-trogon-uuid)
-with the DNS name `reports.example`.
+These JSON examples use the Protobuf field names and numeric enum values.
+The workspace `ws_north` scopes both IDs and travels in the envelope.
 
-**Single key.** A caller supplies `report_key` with the value `daily`.
-The service uses the UTF-8 bytes of `daily` under `REPORT_IDENTITY_VERSION_V1`.
-Inside `ReportCreated`, the enclosing `identity` makes the shorter names
-`key` and `id` unambiguous.
+**Single key.** The service sets `ReportIdentityVersionV1Input.key` to
+the caller's `report_key`. For `daily`, the template `{key}` yields the
+UTF-8 bytes of `daily`. The service prefixes the resulting UUID with
+`rpt_` and records a `ReportIdentity` in `ReportCreated`.
 
 ```json
 {
@@ -110,9 +163,10 @@ Inside `ReportCreated`, the enclosing `identity` makes the shorter names
 ```
 
 **Composite key.** The service allows one run per report and business
-date. In `ReportRunStarted`, `id` identifies the run and `report_id`
-references the report. Keep both inputs under their domain names so
-consumers can filter by either field.
+date. It builds a `ReportRunIdentityVersionV1Input` from the prefixed
+`report_id` and `business_date`. The service prefixes the resulting UUID
+with `run_` and records a `ReportRunIdentity` in `ReportRunStarted`.
+Consumers can filter by either input.
 
 ```json
 {
