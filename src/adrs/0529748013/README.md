@@ -74,25 +74,27 @@ that a missing version means the latest version.
 
 ### Carry the dimensions consumers filter on
 
-Later events **MUST** identify the same resource. They **MAY** repeat
-the entire identity or just the fields consumers need. Repeated identity
-fields **MUST** agree with the creation event.
+Later events **MUST** identify the same resource. An event that carries
+the ID and its derivation inputs **MUST** also carry the original identity
+version. An event that references the resource by ID and scope alone
+**MAY** omit the version. Repeated identity fields **MUST** agree with
+the creation event.
 
-For example, a report stream supports filtering by workspace and key
-across its full history. A consumer can start at `ReportPaused` and
-decide whether the event matches without reading `ReportCreated`.
+For example, a report stream supports filtering by workspace, key and
+identity version across its full history. If V1 assigned the report ID,
+`ReportPaused` and `ReportDeleted` still carry V1 after V2 becomes the
+default for new reports.
 
 | Event           | Fields carried for identity and filtering |
 | --------------- | ----------------------------------------- |
 | `ReportCreated` | Workspace, ID, key and identity version   |
-| `ReportPaused`  | Workspace, ID and key                     |
-| `ReportDeleted` | Workspace, ID and key                     |
+| `ReportPaused`  | Workspace, ID, key and identity version   |
+| `ReportDeleted` | Workspace, ID, key and identity version   |
 
 A contract that promises consumers can filter individual events without
 a lookup **MUST** carry each promised field on every covered event or its
 envelope. For a mutable dimension, record its value at the time of the
-event. If subscribers also filter by identity version, copy the original
-version onto each covered event. Use explicit fields for these dimensions.
+event. Use explicit fields for these dimensions.
 [ADR#5177934677](../5177934677/README.md)
 reserves annotations for opaque metadata. Consumers can filter after
 delivery. Filtering before delivery also requires a store or broker that
