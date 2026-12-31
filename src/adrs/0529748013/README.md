@@ -39,8 +39,15 @@ one resource, for example a workspace. Within that scope, the service
 **MUST** resolve an existing key before assigning a new identity. Concurrent
 requests to create the same resource **MUST** agree on one ID.
 
-The creation event **MUST** record the assigned ID, original inputs and identity
-version together. The event or its envelope **MUST** establish the scope.
+The creation event **MUST** record the resource ID. The event or its
+envelope **MUST** establish the scope.
+
+- If the service derives the ID, the creation event **MUST** also record
+  the original inputs and the identity version, even for a single key.
+- If the service accepts the caller's public ID unchanged, record only
+  `report_id` for the report's identity. There is no separate key and
+  no derivation rule to version.
+
 Snapshots used in place of that history **MUST** preserve this information.
 
 ### Why call it a key?
@@ -54,8 +61,7 @@ When the service derives an ID from one opaque string, group `key`, `id`
 and `version` in the identity. The key preserves the caller's exact input,
 the ID addresses the stream and the version tells a reader which rule
 connects the two. Use `report_key` and `report_id` when the fields need
-qualification. If the caller supplies the public ID directly, use just
-`report_id`. A second field would duplicate the same value.
+qualification.
 The ID remains a single value under [ADR#4860595695](../4860595695/README.md).
 
 ### What does the identity version cover?
