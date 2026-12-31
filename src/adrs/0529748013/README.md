@@ -109,12 +109,17 @@ rule. Renaming the value can change the ID even if its number stays fixed.
 Before enabling a new version, the service **MUST** be able to find
 existing resources by their scoped keys. The version in the creation
 event alone cannot help a caller that needs to locate the stream before
-reading it. One approach is to build a unique lookup from creation
-events and maintain it as part of creation.
-A lookup built only after asynchronous delivery can miss an immediate
-retry, so the write path **MUST** enforce uniqueness even while it lags.
-A retry of `daily` after the upgrade still resolves to the original ID.
-Only a previously unassigned key can receive a new ID under the new rule.
+reading it. One approach is to build a lookup from creation events and
+maintain it as part of creation.
+
+The write path **MUST** enforce uniqueness in both directions across
+all derivation versions, even during concurrent creates or while a
+lookup lags behind the event stream.
+
+- A retry with the same scoped key **MUST** resolve to the original ID.
+- If a different key already owns the proposed stream ID in that scope,
+  the service **MUST** reject the conflicting creation without changing
+  the existing assignment or appending to the existing stream.
 
 ## Consequences
 
@@ -125,9 +130,11 @@ external feed can expose just the ID when recipients cannot see the key.
 
 Compatibility tests **SHOULD** pin an input and expected ID per rule,
 then verify that a later command, replay and a retried creation still
-reach the original resource after a version change. Filter tests **SHOULD**
-include every covered event type, including removal, with a matching
-scope and a different scope.
+reach the original resource after a version change. A collision test
+**SHOULD** force two different keys under different versions to produce
+the same stream ID and verify that the original stream stays unchanged.
+Filter tests **SHOULD** include every covered event type, including
+removal, with a matching scope and a different scope.
 
 ## Links
 
