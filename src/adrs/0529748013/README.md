@@ -59,6 +59,50 @@ The creation event **MUST** record the assigned ID, original inputs and identity
 version together. The event or its envelope **MUST** establish the scope.
 Snapshots used in place of that history **MUST** preserve this information.
 
+### Name the inputs in event data
+
+These JSON examples show the identity fields of events in workspace
+`ws_north`. The workspace scopes both IDs and travels in the envelope.
+Both examples use the [versioned namespace calculation](./references/identity-and-filtering.md#what-changes-a-trogon-uuid)
+with the DNS name `reports.example`.
+
+**Single key.** A caller supplies `report_key` with the value `daily`.
+The service uses the UTF-8 bytes of `daily` under `REPORT_IDENTITY_VERSION_V1`.
+Inside `ReportCreated`, the enclosing `identity` makes the shorter names
+`key` and `id` unambiguous.
+
+```json
+{
+  "identity": {
+    "id": "rpt_29b88d58-cabf-521d-a6e2-93263d58a9b3",
+    "key": "daily",
+    "version": 1
+  }
+}
+```
+
+**Composite key.** The service allows one run per report and business
+date. In `ReportRunStarted`, `id` identifies the run and `report_id`
+references the report. Keep both inputs under their domain names so
+consumers can filter by either field.
+
+```json
+{
+  "identity": {
+    "id": "run_5508f50b-0314-54b1-8366-0c23bcb14195",
+    "report_id": "rpt_29b88d58-cabf-521d-a6e2-93263d58a9b3",
+    "business_date": "2026-12-31",
+    "version": 1
+  }
+}
+```
+
+`REPORT_RUN_IDENTITY_VERSION_V1` uses the template
+`{report_id}/{business_date}`. Neither the prefixed UUID nor the
+`YYYY-MM-DD` date can contain a slash. The rendered string is internal
+to the rule. The event needs no additional `key` field.
+`ReportRunFinished` carries the same identity, including version 1.
+
 ### Resolve an existing identity
 
 Later commands, retries, background work and replay **MUST** resolve to
