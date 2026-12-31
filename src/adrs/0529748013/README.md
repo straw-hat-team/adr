@@ -50,6 +50,20 @@ envelope **MUST** establish the scope.
 
 Snapshots used in place of that history **MUST** preserve this information.
 
+### Address the resource by scope and ID
+
+A rule whose inputs include the scope gives each scope its own ID. When
+the inputs leave the scope out, two scopes using the same key get the same
+ID. The rule **MUST** document which case applies.
+
+If the scope is not an input, the scope and ID identify the resource
+together. The service **MUST** address the stream by both, and consumers
+**MUST NOT** treat the ID alone as unique across scopes.
+
+For example, `daily` produces the same `report_id` in `ws_north` and
+`ws_south`. A stream named after the ID alone would merge two reports, and
+a table keyed by the ID alone would overwrite one with the other.
+
 ### Why call it a key?
 
 A key is the value or set of values a caller can use to find a resource
@@ -256,6 +270,22 @@ lookup lags behind the event stream.
   the service **MUST** reject the conflicting creation without changing
   the existing assignment or appending to the existing stream.
 
+### Decide what happens to a key after removal
+
+The same key keeps deriving the same ID after a resource is deleted,
+closed or revoked. Each resource **MUST** document what a later creation
+with that key does:
+
+- **Reopen**: append another creation event to the same stream. The
+  resource keeps its ID and history. This suits a grant that can be
+  revoked and granted again.
+- **Reserve**: reject the creation. The key stays taken. This suits an ID
+  that external records still reference.
+
+A caller that needs a separate resource with its own history uses a new
+key. The service **MUST NOT** append a new creation to the old stream by
+accident, for example because it only checks for resources that are live.
+
 ## Consequences
 
 Repeating identity fields lets consumers process individual events
@@ -269,7 +299,8 @@ reach the original resource after a version change. A collision test
 **SHOULD** force two different keys under different versions to produce
 the same stream ID and verify that the original stream stays unchanged.
 Filter tests **SHOULD** include every covered event type, including
-removal, with a matching scope and a different scope.
+removal, with a matching scope and a different scope. A removal test
+**SHOULD** create the key again and verify the documented outcome.
 
 ## Links
 
