@@ -39,25 +39,47 @@ one resource, for example a workspace. Within that scope, the service
 **MUST** resolve an existing key before assigning a new identity. Concurrent
 requests to create the same resource **MUST** agree on one ID.
 
-When the caller provides one opaque string, group the identity as
-`id`, `key` and `version`. The key is the exact input, the ID is the
-result and the version identifies the derivation rule. This version is
-independent of the event schema, stream position and UUID algorithm version.
-Use `report_key` and `report_id` when the fields need qualification.
-The ID remains a single value under [ADR#4860595695](../4860595695/README.md).
-
-The service selects the identity version. Each UUIDv5 rule **MUST** define
-the effective UUID namespace and the exact bytes used as the UUID name.
-A direct string rule can use the key's UTF-8 bytes without a template.
-Treat the entire key as one value, even if it contains separators.
-When the service combines named fields itself, the rule **MUST** preserve
-their order and boundaries, for example by prefixing each value with
-its byte length. The rule belongs in the schema or its referenced
-specification. The caller supplies the key and does not choose the namespace.
-
 The creation event **MUST** record the assigned ID, original inputs and identity
 version together. The event or its envelope **MUST** establish the scope.
 Snapshots used in place of that history **MUST** preserve this information.
+
+### Why call it a key?
+
+A key is the value or set of values a caller can use to find a resource
+within its scope. For example, in `{"report_key": "daily"}`, the lookup
+key is `daily`. The report's display name can change from “Daily sales”
+to “Morning sales” and callers can still find it by `daily`.
+
+When the service derives an ID from one opaque string, group `key`, `id`
+and `version` in the identity. The key preserves the caller's exact input,
+the ID addresses the stream and the version tells a reader which rule
+connects the two. Use `report_key` and `report_id` when the fields need
+qualification. If the caller supplies the public ID directly, use just
+`report_id`. A second field would duplicate the same value.
+The ID remains a single value under [ADR#4860595695](../4860595695/README.md).
+
+### What does the identity version cover?
+
+UUIDv5 calls its input within a namespace the _name_. Each rule **MUST**
+define the effective UUID namespace and the exact bytes used as the UUID
+name. The service selects the rule. Its version belongs in the identity
+even when there is no template, because changing the namespace alone can
+change the ID. Both V1 and V2 can use UUIDv5 and the same event schema.
+The version is independent of the stream position.
+
+The schema or its referenced specification defines how to form the name.
+Keeping the namespace in that rule lets a reader reproduce the ID from
+the version and inputs without copying the namespace into every event.
+
+- If a caller supplies `west/daily` as one key, the service treats the
+  slash as data. A direct rule can use the key's UTF-8 bytes. A template
+  containing only a placeholder would produce the same bytes. The
+  [current generator](./references/identity-and-filtering.md#when-is-a-key-an-id)
+  needs that placeholder because an empty template ignores the key.
+- If the service combines named fields, the rule **MUST** preserve their
+  order and boundaries. For example, joining with a slash would turn both
+  `("a/b", "c")` and `("a", "b/c")` into `a/b/c`. Prefixing each value
+  with its byte length keeps those keys distinct.
 
 ### Name the inputs in event data
 
@@ -111,8 +133,10 @@ inputs under the original rule. If the result disagrees with a recorded
 ID, the service **MUST** report the mismatch and **MUST NOT** redirect
 the operation to the calculated ID.
 
-For example, while V1 is the only rule, a worker can calculate the ID
-for `daily` on every request. Once V2 exists, that worker needs the
+For example, a worker given the workspace and recorded ID can open the
+stream directly.
+A worker given only the workspace and `daily` can avoid a lookup by
+calculating the ID while V1 is the only rule. Once V2 exists, it needs the
 original version or a mapping to the assigned ID. It **MUST NOT** assume
 that a missing version means the latest version.
 
@@ -128,6 +152,11 @@ For example, a report stream supports filtering by workspace, key and
 identity version across its full history. If V1 assigned the report ID,
 `ReportPaused` and `ReportDeleted` still carry V1 after V2 becomes the
 default for new reports.
+
+A subscriber that starts with `ReportPaused` can match `daily` and tell
+which rule assigned its ID without fetching `ReportCreated`. A producer
+can copy the recorded identity into each event without running the
+factory again.
 
 | Event           | Fields carried for identity and filtering |
 | --------------- | ----------------------------------------- |
